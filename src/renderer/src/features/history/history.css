@@ -1,141 +1,82 @@
 /* ---------- History: the list ---------- */
-.history {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-}
-.history__filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
-.history__filters > :first-child {
-  flex: 1 1 100%;
-  max-width: none;
+.history__search {
+  width: 24rem;
 }
 .history__filters .select {
   width: auto;
   max-width: 14rem;
 }
 .history__selection {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
   font-size: var(--text-sm);
   background: var(--bg-active);
-  border-radius: var(--radius);
 }
-.history__table {
-  width: 100%;
-  max-width: none;
-}
-/* The kit's table keeps a 640px floor; two lines per run fit in less. */
-.history__table > table {
-  min-width: 0;
-}
-.history__cell {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  padding: var(--space-1) 0;
-}
-.history__cell .muted {
-  font-size: var(--text-sm);
-}
-.history__figures {
-  font-variant-numeric: tabular-nums;
-}
-.history__link {
-  font-weight: var(--weight-medium);
-  color: var(--text);
-}
-.history__link:focus-visible {
-  outline: none;
-}
-/* The whole row is the link: the name's hit area is stretched over the row. */
-.history__table tbody tr {
-  position: relative;
-  cursor: pointer;
-}
-.history__table tbody tr:hover {
-  background: var(--bg-hover);
-}
-.history__table tbody tr:focus-within {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-}
-.history__link::after {
-  position: absolute;
-  inset: 0;
-  content: '';
-}
-.history__table tbody tr input,
-.history__table tbody tr button {
-  position: relative;
-  z-index: 1;
-}
-.history__limit {
-  margin: var(--space-3) 0 0;
-}
-
-/* ---------- One run at full width ---------- */
-.history__run-page {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-.history__back {
+.history__check {
   display: inline-flex;
-  align-items: center;
-  align-self: flex-start;
-  gap: var(--space-1);
+  flex: none;
+  padding-left: var(--space-3);
+}
+.history .status-icon--success {
+  color: var(--text-faint);
+}
+.history .cost {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+}
+/* The figures line up from row to row. */
+.history__cost,
+.history__took,
+.history__when {
+  width: 4rem;
+  text-align: right;
+}
+.history__when {
+  width: 5rem;
+}
+.history__note {
+  margin: 0;
+  padding: var(--space-3) var(--page-pad) var(--space-1);
   font-size: var(--text-sm);
   color: var(--text-muted);
 }
-.history__back:hover {
-  color: var(--text);
+.history__wait {
+  padding: var(--space-4) var(--page-pad);
+}
+@container page (max-width: 64rem) {
+  .history__search {
+    width: 16rem;
+  }
+}
+@container page (max-width: 44rem) {
+  .history__cost,
+  .history__took {
+    display: none;
+  }
+}
+@container page (max-width: 34rem) {
+  .history__search {
+    width: 11rem;
+  }
 }
 
 /* ---------- Search results ---------- */
-.history__hits {
-  margin: var(--space-2) 0 0;
-  padding: 0;
-  list-style: none;
-}
-.history__hits > li {
-  border-top: 1px solid var(--border);
-}
-.hit {
-  display: flex;
+.row__main.hit {
   flex-direction: column;
+  align-items: stretch;
   gap: var(--space-1);
-  padding: var(--space-3) var(--space-2);
-  font-size: var(--text-sm);
-  color: var(--text);
-}
-.hit:hover {
-  background: var(--bg-hover);
-}
-.hit:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  padding-block: var(--space-2);
 }
 .hit__head {
   display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-.hit__title {
+  align-items: baseline;
+  gap: var(--space-3);
   min-width: 0;
-  font-size: var(--text-base);
-  font-weight: var(--weight-medium);
 }
 .hit__snippet {
   display: -webkit-box;
+  max-width: 60rem;
   overflow: hidden;
+  font-size: var(--text-sm);
   color: var(--text-muted);
   overflow-wrap: anywhere;
   -webkit-line-clamp: 3;

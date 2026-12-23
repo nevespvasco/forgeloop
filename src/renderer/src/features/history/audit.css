@@ -1,4 +1,4 @@
-/* The full log of a run, shown inside the run's Details. */
+/* The full log of a run, a view of the run. */
 .audit {
   display: flex;
   flex-direction: column;
@@ -12,12 +12,14 @@
 }
 .audit__table-wrap {
   overflow: auto;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
 }
+/* The kit's table is a card; here it is a view of the page. */
 .audit__table {
   width: 100%;
   max-width: none;
+  background: none;
+  border-radius: 0;
+  box-shadow: none;
 }
 .audit__table > table {
   min-width: 0;

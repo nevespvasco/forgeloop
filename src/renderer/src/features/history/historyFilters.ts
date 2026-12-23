@@ -23,3 +23,18 @@ export function filterHits(hits: readonly RunSearchHit[], filters: HistoryFilter
       (!filters.status || (live[run.id]?.status ?? run.status) === filters.status)
   )
 }
+
+/** Runs under the day they started, newest first, as they come. A group with nothing in it is left out. */
+export function groupByDay<T extends { startedAt: number }>(rows: readonly T[], now: number): { label: string; runs: T[] }[] {
+  const midnight = new Date(now)
+  midnight.setHours(0, 0, 0, 0)
+  const daysBack = (days: number): number => new Date(midnight).setDate(midnight.getDate() - days)
+  const groups = [
+    { label: 'Today', from: midnight.getTime(), runs: [] as T[] },
+    { label: 'Yesterday', from: daysBack(1), runs: [] as T[] },
+    { label: 'Last 7 days', from: daysBack(6), runs: [] as T[] },
+    { label: 'Older', from: -Infinity, runs: [] as T[] }
+  ]
+  for (const row of rows) groups.find((g) => row.startedAt >= g.from)?.runs.push(row)
+  return groups.filter((g) => g.runs.length > 0).map(({ label, runs }) => ({ label, runs }))
+}

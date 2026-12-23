@@ -3,7 +3,6 @@ import type { Run, RunEvent } from '@shared/domain'
 import { api } from '@/api'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
-import { Card } from '@/components/Card'
 import { ErrorState } from '@/components/EmptyState'
 import { Icon } from '@/components/Icon'
 import { errorMessage } from '@/lib/errors'
@@ -46,19 +45,19 @@ export function PushFixPanel({ run }: { run: Run }) {
   if (!pr || !projectPath) return null
   if (loadError) {
     return (
-      <Card as="section" className="run-card run-card--line" aria-label="Push">
+      <section className="run-card run-card--line" aria-label="Push">
         <ErrorState compact title="Could not check whether the fix was pushed" message={loadError} onRetry={() => setAttempt((n) => n + 1)} />
-      </Card>
+      </section>
     )
   }
   const { committed, pushed } = needsPush(events)
   if (!committed) return null
   if (pushed) {
     return (
-      <Card as="section" className="run-card run-card--line" aria-label="Push">
+      <section className="run-card run-card--line" aria-label="Push">
         <Badge tone="success" icon="check">Pushed</Badge>
         <span className="muted">{pushed.repo} · <code>{pushed.branch}</code> · {shortSha(pushed.sha)}</span>
-      </Card>
+      </section>
     )
   }
 
@@ -82,10 +81,10 @@ export function PushFixPanel({ run }: { run: Run }) {
   }
 
   return (
-    <Card as="section" className="run-card run-card--line" aria-label="Push">
+    <section className="run-card run-card--line" aria-label="Push">
       <Icon name="upload" size={18} />
       <span className="run-card__grow"><strong>Push the fix</strong> <span className="muted">It is committed here, not on GitHub yet.</span></span>
       <Button variant="primary" loading={busy} onClick={() => void push()}>Push to the pull request…</Button>
-    </Card>
+    </section>
   )
 }

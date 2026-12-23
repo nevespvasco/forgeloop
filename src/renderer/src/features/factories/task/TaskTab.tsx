@@ -1,19 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Factory } from '@shared/domain'
 import { api } from '@/api'
+import { StatusIcon } from '@/components/Badge'
 import { Button } from '@/components/Button'
-import { Card } from '@/components/Card'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Field, TextArea } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { Link } from '@/components/Link'
+import { Row, Rows, RowsHeading } from '@/components/Rows'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { ProposeSetupDialog, type SetupChange } from '@/features/factories/ProposeSetupDialog'
 import type { FactoryDraft } from '@/features/factories/useFactoryDraft'
 import { RunConsole } from '@/features/runs/RunConsole'
+import { taskTitle } from '@/features/runs/runView'
 import { errorMessage } from '@/lib/errors'
 import { applySetupChange } from '@/lib/factoryFlow'
 import { folderBlocksRun, missingFolderUses } from '@/lib/projectFolder'
+import { formatRelative } from '@/lib/format'
 import { navigate } from '@/lib/router'
 import { forecastNotice } from '@/lib/spend'
 import { needsSkillsChoice } from '@/lib/steps'
@@ -27,7 +30,7 @@ import { useUi } from '@/state/ui'
 import { RunNeeds, type RunNeed } from '../workspace/RunNeeds'
 import { MissingFolderNotice } from './MissingFolderNotice'
 import { SpendForecastNotice } from './SpendForecastNotice'
-import { useDefaultRunId } from './useDefaultRun'
+import { useRecentRuns } from './useRecentRuns'
 import './task.css'
 
 interface Props {
@@ -46,8 +49,8 @@ function filesLabel(factory: Factory): string {
 }
 
 /**
- * The Task tab: where a run is written and started (the factory's task), and below it the run being shown: the newest
- * active run, else the newest one, else what the URL names.
+ * The Task tab: where a run is written and started (the factory's task) with the latest runs under it, and beside them the run being
+ * shown: what the URL names, else the newest active run, else the newest one. It fills the height it is given.
  */
 export function TaskTab({ factory, runId, draft: factoryDraft, needs }: Props) {
   const onTaskChange = (task: string): void => {
@@ -62,9 +65,8 @@ export function TaskTab({ factory, runId, draft: factoryDraft, needs }: Props) {
   const [starting, setStarting] = useState(false)
   const [taskMissing, setTaskMissing] = useState(false)
   const inputRef = useRef<HTMLTextAreaElement>(null)
-  const defaultRun = useDefaultRunId(factory.id)
-  const defaultRunId = defaultRun.runId
-  const shownRunId = runId ?? defaultRunId
+  const recent = useRecentRuns(factory.id)
+  const shownRunId = runId ?? recent.runId
 
   const finished = useRuns((s) => s.finishedTick)
   const forecast = useAsync(
@@ -94,7 +96,7 @@ export function TaskTab({ factory, runId, draft: factoryDraft, needs }: Props) {
       inputRef.current?.focus()
       return
     }
-    // The list above the button says what is missing.
+    // The list under the button says what is missing.
     if (blocked) return
     // Skills are easy to forget: ask once, and keep the answer (`skills: []` means "decided: none").
     if (needsSkillsChoice(factory)) {
@@ -166,9 +168,9 @@ export function TaskTab({ factory, runId, draft: factoryDraft, needs }: Props) {
   }
 
   return (
-    <>
-      <div className="run-tab">
-        <Card as="section" className="run-form" aria-label="New run">
+    <div className="task-tab">
+      <div className="task-tab__side">
+        <section className="run-form" aria-label="New run">
           <Field label="What should this run do?" error={taskMissing ? 'Write the task first.' : undefined}>
             {(id) => (
               <TextArea
@@ -176,7 +178,7 @@ export function TaskTab({ factory, runId, draft: factoryDraft, needs }: Props) {
                 ref={inputRef}
                 data-run-input
                 className="run-form__input"
-                rows={5}
+                rows={7}
                 placeholder={factory.inputHint || 'Describe the task…'}
                 value={factory.task ?? ''}
                 onChange={(e) => onTaskChange(e.target.value)}
@@ -189,39 +191,50 @@ export function TaskTab({ factory, runId, draft: factoryDraft, needs }: Props) {
               />
             )}
           </Field>
-          <p className="run-form__links">
-            <Link to={{ page: 'work' }}><Icon name="inbox" size={14} /> Start from an issue, pull request or note</Link>
-            {factory.projectId ? <Link to={{ page: 'projects', id: factory.projectId, tab: 'files' }}><Icon name="folder" size={14} /> {filesLabel(factory)}</Link> : null}
-          </p>
-          <MissingFolderNotice factory={factory} />
-          <RunNeeds needs={listed} tab="task" />
-          <SpendForecastNotice forecast={forecast.data} />
           <div className="run-form__footer">
             <Button icon="sparkles" onClick={() => setProposing(true)}>{factory.steps.length > 0 ? 'Add steps with AI' : 'Set up with AI'}</Button>
             <span className="spacer" />
             <Button variant="primary" icon="play" loading={starting} disabled={blocked} onClick={() => void start()} shortcut="mod+enter">Run</Button>
           </div>
-        </Card>
-
-        {shownRunId ? (
-          <div className="run-tab__head">
-            <h2 className="run-tab__heading">{shownRunId === defaultRunId ? 'Latest run' : 'Earlier run'}</h2>
-            <span className="spacer" />
-            {shownRunId === defaultRunId || !defaultRunId ? null : <Button size="sm" variant="ghost" onClick={() => navigate({ page: 'factory', id: factory.id, tab: 'task' })}>Show the latest run</Button>}
-            <Button size="sm" variant="ghost" icon="history" onClick={showAllRuns}>All runs of this factory</Button>
-          </div>
+          <MissingFolderNotice factory={factory} />
+          <RunNeeds needs={listed} tab="task" />
+          <SpendForecastNotice forecast={forecast.data} />
+          <p className="run-form__links">
+            <Link to={{ page: 'work' }}><Icon name="inbox" size={14} /> Start from an issue, pull request or note</Link>
+            {factory.projectId ? <Link to={{ page: 'projects', id: factory.projectId, tab: 'files' }}><Icon name="folder" size={14} /> {filesLabel(factory)}</Link> : null}
+          </p>
+        </section>
+        {recent.runs.length > 0 ? (
+          <section className="task-tab__recent" aria-label="Recent runs">
+            <RowsHeading end={<Button size="sm" variant="ghost" onClick={showAllRuns}>All runs</Button>}>Recent runs</RowsHeading>
+            <Rows label="Recent runs">
+              {recent.runs.map((r) => (
+                <Row
+                  key={r.id}
+                  to={{ page: 'factory', id: factory.id, tab: 'task', runId: r.id }}
+                  selected={r.id === shownRunId}
+                  icon={<StatusIcon status={r.status} />}
+                  title={taskTitle(r.input).title}
+                  end={formatRelative(r.startedAt)}
+                />
+              ))}
+            </Rows>
+          </section>
         ) : null}
+      </div>
+
+      <section className="task-tab__run" aria-label="Run">
         {shownRunId ? (
           <RunConsole key={shownRunId} runId={shownRunId} origin="factory" />
-        ) : defaultRun.error ? (
-          <ErrorState compact title="Could not load the latest run" message={defaultRun.error} onRetry={defaultRun.reload} />
-        ) : defaultRun.loading ? (
-          <SkeletonBlock rows={4} label="Loading the latest run" />
+        ) : recent.error ? (
+          <ErrorState compact title="Could not load the latest run" message={recent.error} onRetry={recent.reload} />
+        ) : recent.loading ? (
+          <div className="page__body"><SkeletonBlock rows={4} label="Loading the latest run" /></div>
         ) : (
-          <EmptyState icon="play" title="No runs yet" description="Write the task above and press Run. What each step answers appears here." />
+          <EmptyState icon="play" title="No runs yet" description="Write the task and press Run. What each step answers appears here." />
         )}
-      </div>
+      </section>
       <ProposeSetupDialog open={proposing} factory={factory} onClose={() => setProposing(false)} onApply={(change: SetupChange) => factoryDraft.update((f) => applySetupChange(f, change))} />
-    </>
+    </div>
   )
 }

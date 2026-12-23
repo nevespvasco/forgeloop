@@ -1,84 +1,86 @@
-/* ---------- A run, top to bottom ---------- */
+/*
+ * ---------- A run: its header, then two panes: what matters now and the steps, and the chosen step ----------
+ */
 .run {
-  container: run / inline-size;
   display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  min-width: 0;
-}
-.run__header {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-.run__title-row {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
-}
-.run__title {
-  display: -webkit-box;
   flex: 1;
+  flex-direction: column;
   min-width: 0;
-  margin: 0;
-  overflow: hidden;
-  font-size: var(--text-lg);
-  font-weight: var(--weight-strong);
-  line-height: 1.35;
-  overflow-wrap: anywhere;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
+  min-height: 0;
 }
-h1.run__title {
-  font-size: var(--text-xl);
+.run-head {
+  border-bottom: 1px solid var(--border);
 }
-.run__actions {
-  display: flex;
+.run-head__title {
+  font-size: var(--text-md);
+  font-weight: 500;
+}
+.run-state {
   flex: none;
-  align-items: center;
-  gap: var(--space-2);
-}
-.run__facts {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1) var(--space-4);
-  margin: 0;
   font-size: var(--text-sm);
   color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
 }
-.run__facts > * {
-  max-width: 100%;
+.run-facts {
+  padding: var(--space-3) var(--page-pad);
+  border-bottom: 1px solid var(--border);
+}
+.run-facts dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-8);
+  margin: 0;
+}
+.run-facts dt {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+.run-facts dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
-.run__origin {
+.run-facts .cost,
+.run-step__facts .cost,
+.run-steps .cost {
+  font-family: inherit;
+  font-size: inherit;
   color: inherit;
 }
-.run__input {
-  max-height: 20rem;
-  margin: 0;
-  padding: var(--space-3);
-  overflow: auto;
+.run-facts__failed {
+  color: var(--error);
+}
+.run-facts .link-button {
+  margin-top: var(--space-2);
   font-size: var(--text-sm);
+}
+.run-facts__task {
+  max-width: var(--prose);
+  margin: var(--space-2) 0 0;
+  font-family: inherit;
+  font-size: var(--text-base);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  background: var(--bg-sunken);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
 }
 
-/* ---------- The card for what matters now ---------- */
+/* ---------- What matters now: flat parts with a line between; only a waiting question has a border of its own ---------- */
 .run-card {
+  display: flex;
+  flex-direction: column;
   gap: var(--space-3);
   min-width: 0;
+  padding: var(--space-4) var(--page-pad);
+  border-bottom: 1px solid var(--border);
 }
 .run-card > p,
 .run-card__part p {
   margin: 0;
 }
 .run-card--waiting {
-  border-color: var(--accent-line);
+  margin: var(--space-4) var(--page-pad);
+  padding: var(--space-4);
+  background: var(--bg-elevated);
+  border: 1px solid var(--accent-line);
+  border-radius: var(--radius-lg);
 }
 .run-card--waiting:focus-visible {
   outline: 2px solid var(--accent);
@@ -104,8 +106,8 @@ h1.run__title {
 .run-card__title {
   min-width: 0;
   margin: 0;
-  font-size: var(--text-md);
-  font-weight: var(--weight-strong);
+  font-size: var(--text-base);
+  font-weight: 500;
   overflow-wrap: anywhere;
 }
 .run-card__grow {
@@ -124,13 +126,9 @@ h1.run__title {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  padding-top: var(--space-3);
-}
-.run-card__part[role='group'] {
-  border-top: 1px solid var(--border);
 }
 .run-card__count {
-  font-weight: var(--weight-strong);
+  font-weight: 500;
 }
 .run-card__gate + .run-card__gate {
   padding-top: var(--space-4);
@@ -301,38 +299,196 @@ h1.run__title {
   overflow-wrap: anywhere;
 }
 
-/* ---------- Steps: one line each; the model is what gives way first, then the title ---------- */
-.run-steps [data-step-id] > div > button {
-  flex-wrap: nowrap;
+/* ---------- Steps: one flat row each. The notes and the model give way first, then the title ---------- */
+.run-views {
+  padding: var(--space-3) var(--page-pad) var(--space-1);
+}
+.run-view {
+  margin: 0;
+  padding: var(--space-3) var(--page-pad) var(--space-6);
+}
+.run-steps {
+  margin: 0;
+  list-style: none;
+}
+.run-steps .row__main {
   white-space: nowrap;
 }
-.run-steps [data-step-id] > div > button > * {
+.run-steps .status-icon--success {
+  color: var(--text-faint);
+}
+.run-steps__heading {
+  padding-block: var(--space-2) var(--space-1);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+.run-steps__title {
+  flex: 0 1 auto;
+  min-width: 5rem;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+}
+[data-status='pending'] .run-steps__title,
+[data-status='skipped'] .run-steps__title {
+  color: var(--text-muted);
+}
+.run-steps__state,
+.run-steps__kind,
+.run-steps__notes,
+.run-steps__model,
+.run-steps__cost,
+.run-steps__time {
+  flex: none;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+[data-status='running'] .run-steps__state {
+  color: var(--info);
+}
+[data-status='awaiting-approval'] .run-steps__state {
+  color: var(--accent);
+}
+[data-status='failed'] .run-steps__state {
+  color: var(--error);
+}
+.run-steps__kind {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--text-faint);
+}
+.run-steps__notes {
+  display: flex;
+  flex: 1 1 0;
+  gap: var(--space-3);
+  min-width: 0;
+  overflow: hidden;
+}
+.run-steps__notes > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.run-steps__notes > [data-note] {
   flex: none;
 }
-.run-steps [data-step-id] > div > button > span:first-child {
-  flex: 0 1 auto;
-  min-width: 6rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.run-steps__notes > [data-note='warning'] {
+  color: var(--warning);
 }
-.run-steps [data-step-id] > div > button > span:last-child {
-  flex: 0 1 auto;
-  min-width: 0;
-  margin-left: auto;
-  overflow: hidden;
-}
-/* Steps that run at the same time go one per row too: side by side there is no room for their model and cost. */
-.run-steps [data-step-id] .grid:has(> [data-step-id]) {
-  grid-template-columns: minmax(0, 1fr);
+.run-steps__notes > [data-note='error'] {
+  color: var(--error);
 }
 .run-steps__model {
+  flex: 0 20 auto;
   min-width: 0;
+  max-width: 16rem;
   overflow: hidden;
+  color: var(--text-faint);
   text-overflow: ellipsis;
 }
-@container run (max-width: 34rem) {
+.run-steps__cost,
+.run-steps__time {
+  width: 3.75rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+/* Every figure left out here is in the step's own pane. */
+@container (max-width: 44rem) {
+  .run-steps__kind {
+    display: none;
+  }
+}
+@container (max-width: 34rem) {
+  .run-steps__model {
+    display: none;
+  }
+}
+@container (max-width: 26rem) {
   .run-steps__cost {
     display: none;
+  }
+}
+
+/* ---------- The chosen step ---------- */
+.run-step {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.run-step .pane__title {
+  overflow-wrap: anywhere;
+}
+.run-step__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: 0 var(--page-pad) var(--space-5);
+}
+.run-step__body > * {
+  flex: none;
+}
+.run-step__body p {
+  margin: 0;
+}
+.run-step__facts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  font-size: var(--text-sm);
+}
+.run-step__facts > div {
+  display: grid;
+  grid-template-columns: 6rem minmax(0, 1fr);
+}
+.run-step__facts dt {
+  color: var(--text-muted);
+}
+.run-step__facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.run-step__slices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  font-size: var(--text-sm);
+  list-style: none;
+}
+.run-step__slices > li {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+/*
+ * Beside the list, or alone where one pane fits, the answer takes the height that is left and scrolls inside it, which is what keeps a
+ * streamed answer at its end. Under the list it has a height of its own.
+ */
+@container split (min-width: 56.01rem) {
+  .run .run-step__body {
+    height: 100%;
+  }
+  .run .run-step__body > .step-output {
+    flex: 1 1 0;
+    min-height: 16rem;
+  }
+  .run .run-step__body > .step-output > :is(.step-output__scroll, .step-output__raw, .terminal) {
+    max-height: none;
+  }
+}
+@container split (max-width: 56rem) {
+  .run .split:not(.split--stack) .run-step__body {
+    height: 100%;
+  }
+  .run .split:not(.split--stack) .run-step__body > .step-output {
+    flex: 1 1 0;
+    min-height: 16rem;
+  }
+  .run .split:not(.split--stack) .run-step__body > .step-output > :is(.step-output__scroll, .step-output__raw, .terminal) {
+    max-height: none;
   }
 }
 .step-work {
@@ -342,17 +498,29 @@ h1.run__title {
   padding-top: var(--space-2);
 }
 .toolcalls,
-.plan,
-.run-details__wide {
+.plan {
   width: 100%;
   max-width: none;
 }
+/* The kit's trace viewer is a card; here it is a view of the page. */
+.run-timeline {
+  width: 100%;
+  max-width: none;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
 
 /* ---------- Follow-ups the agent proposed (ADR-0084) ---------- */
+.followups {
+  gap: 0;
+  border-bottom: 0;
+}
 .followups__heading {
-  margin: 0 0 var(--space-1);
-  font-size: var(--text-md);
-  font-weight: var(--weight-strong);
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 500;
 }
 .followups__heading .muted {
   font-size: var(--text-sm);
@@ -391,43 +559,6 @@ h1.run__title {
   gap: var(--space-1);
 }
 
-/* ---------- Details ---------- */
-.run-details {
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--border);
-}
-.run-details__body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
-  padding-top: var(--space-3);
-}
-.run-details__title {
-  margin: 0;
-  font-size: var(--text-md);
-  font-weight: var(--weight-strong);
-}
-.run-details__facts {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
-  gap: var(--space-3) var(--space-5);
-  margin: 0;
-}
-.run-details__facts > div {
-  min-width: 0;
-}
-.run-details__facts > .run-details__limit {
-  grid-column: 1 / -1;
-}
-.run-details__facts dt {
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-}
-.run-details__facts dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
 /* A comparison run next to the run it repeats (ADR-0148). */
 .run-compare {
   display: flex;
@@ -462,42 +593,35 @@ h1.run__title {
 .step-output {
   display: flex;
   flex-direction: column;
-  overflow: hidden;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xl);
+  gap: var(--space-2);
+  min-width: 0;
 }
 .step-output__bar {
   display: flex;
-  align-items: center;
-  gap: 0.5rem;
+  flex: none;
   flex-wrap: wrap;
-  padding: var(--space-2) var(--space-3);
-  background: var(--bg-sunken);
-  border-bottom: 1px solid var(--border);
+  align-items: center;
+  gap: var(--space-2);
 }
 .step-output__scroll {
   position: relative;
   max-height: 30rem;
   overflow: auto;
-  padding: 0.5rem 0.875rem;
 }
 .step-output__raw {
   margin: 0;
   max-height: 30rem;
   overflow: auto;
-  padding: 0.625rem 0.875rem;
+  padding: 0;
   font-size: var(--text-sm);
   line-height: 1.55;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  background: var(--bg);
+  background: none;
   border: 0;
 }
 .step-output__scroll .step-output__raw {
   max-height: none;
-  padding: 0;
-  border: 0;
 }
 .step-output__empty {
   margin: 0.25rem 0;
@@ -654,14 +778,6 @@ h1.run__title {
 .budget__flag--warn {
   color: var(--warning);
 }
-@keyframes flash {
-  0%,
-  60% {
-    box-shadow: 0 0 0 3px var(--accent-soft);
-    border-color: var(--accent);
-  }
-}
-
 /* ---------- Terminal (command steps) ---------- */
 .step-output__label {
   display: inline-flex;
@@ -811,7 +927,6 @@ h1.run__title {
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
-  padding: 0.75rem;
 }
 .pr-output__result {
   display: flex;
@@ -921,11 +1036,6 @@ button.device-run__shot--zoom {
 .ctxmap__total {
   margin: 0;
   font-size: var(--text-xs);
-}
-
-/* A step brought into view from a search hit flashes once (RunConsole.reveal). */
-[data-step-id].is-flash > div:last-child {
-  animation: flash 1.6s var(--ease);
 }
 
 /* A gate with choices (ADR-0145): one button per answer, the last one the primary. */

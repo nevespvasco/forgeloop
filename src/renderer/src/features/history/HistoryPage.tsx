@@ -1,19 +1,21 @@
-import { useEffect, useMemo, useState } from 'react'
-import { DataTable, SearchField } from 'aifactory-ui'
+import { Fragment, useEffect, useMemo, useState } from 'react'
+import { SearchField } from 'aifactory-ui'
 import type { RunStatus, RunSummary } from '@shared/domain'
 import { workItemLabel } from '@shared/work'
 import { api } from '@/api'
-import { Badge, StatusPill, statusLabel } from '@/components/Badge'
+import { StatusIcon, statusLabel } from '@/components/Badge'
 import { Button } from '@/components/Button'
+import { Checkbox } from '@/components/Checkbox'
 import { CostLabel } from '@/components/CostLabel'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
-import { Segmented, Select } from '@/components/Fields'
-import { Icon } from '@/components/Icon'
+import { Select } from '@/components/Fields'
 import { Kbd } from '@/components/Kbd'
 import { Link } from '@/components/Link'
 import { PageHeader } from '@/components/PageHeader'
+import { Row, Rows, RowsHeading } from '@/components/Rows'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { RunConsole } from '@/features/runs/RunConsole'
+import { RunState } from '@/features/runs/RunState'
 import { taskTitle } from '@/features/runs/runView'
 import { errorMessage } from '@/lib/errors'
 import { followUpsLabel } from '@/lib/followUps'
@@ -30,52 +32,26 @@ import { useLiveSummaries, useRuns } from '@/state/runs'
 import { toast } from '@/state/toasts'
 import { useTree } from '@/state/tree'
 import { CompareRunsDialog } from './CompareRunsDialog'
-import { filterHits, isFiltered, NO_FILTERS, type HistoryFilters } from './historyFilters'
+import { filterHits, groupByDay, isFiltered, NO_FILTERS, type HistoryFilters } from './historyFilters'
 import { useHistoryView } from './historyView'
 import { RunBoard } from './RunBoard'
 import { SavedViewsMenu } from './SavedViewsMenu'
 import { SEARCH_LIMIT, useRunSearch } from './useRunSearch'
+import { ViewSwitch } from './ViewSwitch'
 import './history.css'
 
 const STATUSES: RunStatus[] = ['running', 'awaiting-approval', 'succeeded', 'failed', 'cancelled']
 const LIST_LIMIT = 200
 
-/** Every run: a list to search and tidy, a board by state, and each run at full width (ADR-0177). */
+/** Every run: a list to search and tidy, a board by state, and each run on the whole page (ADR-0177). */
 export function HistoryPage({ runId, step, board }: { runId?: string; step?: string; board?: boolean }) {
   useDocumentTitle('History · Forgeloop')
-  if (runId) {
-    return (
-      <div className="page">
-        <div className="page__inner history__run-page">
-          <Link to={{ page: 'history' }} className="history__back"><Icon name="chevronLeft" size={16} /> All runs</Link>
-          <RunConsole key={runId} runId={runId} origin="history" focusPath={step} />
-        </div>
-      </div>
-    )
-  }
-  if (board) {
-    return (
-      <div className="page">
-        <PageHeader title="History" actions={<ViewSwitch board />} />
-        <div className="page__inner"><RunBoard /></div>
-      </div>
-    )
-  }
+  if (runId) return <div className="page"><RunConsole key={runId} runId={runId} origin="history" focusPath={step} /></div>
+  if (board) return <RunBoard />
   return <RunHistory />
 }
 
-function ViewSwitch({ board }: { board: boolean }) {
-  return (
-    <Segmented
-      label="Show runs as"
-      value={board ? 'board' : 'list'}
-      options={[{ value: 'list', label: 'List' }, { value: 'board', label: 'Board' }]}
-      onChange={(next) => navigate(next === 'board' ? { page: 'history', board: true } : { page: 'history' })}
-    />
-  )
-}
-
-/** The second line of a run: where it came from, in words. */
+/** The quiet text of a run: where it came from, in words. */
 function facts(row: RunSummary, project: string | undefined): string {
   return [row.factoryName, project, triggerBadge(row.trigger)?.label, row.origin ? workItemLabel(row.origin.ref) : undefined, row.openFollowUps ? followUpsLabel(row.openFollowUps) : undefined, row.archivedAt ? 'Archived' : undefined].filter(Boolean).join(' · ')
 }
@@ -167,58 +143,73 @@ function RunHistory() {
     }
   }
 
+  const groups = useMemo(() => groupByDay(rows, Date.now()), [rows])
+  const choose = (id: string, on: boolean): void => setSelected(new Set(on ? [...chosen, id] : chosen.filter((c) => c !== id)))
+
   return (
     <div className="page">
-      <PageHeader title="History" actions={<ViewSwitch board={false} />} />
+      <PageHeader
+        title="History"
+        // At the limit the number would be the limit, not how many runs there are.
+        {...(data && !search.active && rows.length > 0 && rows.length < LIST_LIMIT ? { count: rows.length } : {})}
+        actions={
+          <>
+            <div className="history__search">
+              <SearchField aria-label="Search runs" placeholder="Search tasks, instructions and answers" value={query} onValueChange={(next) => change({ query: next })} hint={<Kbd shortcut="/" />} data-search-input />
+            </div>
+            {search.active ? null : <Button aria-pressed={selecting} disabled={!selecting && ids.length === 0} onClick={() => (selecting ? leaveSelection() : useHistoryView.setState({ selecting: true }))}>{selecting ? 'Done' : 'Select'}</Button>}
+          </>
+        }
+      >
+        <ViewSwitch board={false} />
+      </PageHeader>
       <CompareRunsDialog ids={comparing} onClose={() => setComparing(undefined)} />
-      <div className="page__inner history">
-        <div className="history__filters">
-          <SearchField aria-label="Search runs" placeholder="Search tasks, instructions and answers" value={query} onValueChange={(next) => change({ query: next })} hint={<Kbd shortcut="/" />} data-search-input />
-          <Select aria-label="Filter by status" value={status} onChange={(e) => change({ status: e.target.value as RunStatus | '' })}>
-            <option value="">All statuses</option>
-            {STATUSES.map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}
+      <div className="page__bar history__filters">
+        <Select aria-label="Filter by status" value={status} onChange={(e) => change({ status: e.target.value as RunStatus | '' })}>
+          <option value="">All statuses</option>
+          {STATUSES.map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}
+        </Select>
+        {projects.length > 0 ? (
+          // A factory belongs to one project: another project would leave nothing to show.
+          <Select aria-label="Filter by project" value={projectId} onChange={(e) => change({ projectId: e.target.value, factoryId: '' })}>
+            <option value="">All projects</option>
+            {projects.map((p) => <option key={p.id} value={p.id}>{p.name}{p.archivedAt ? ' (archived)' : ''}</option>)}
           </Select>
-          {projects.length > 0 ? (
-            // A factory belongs to one project: another project would leave nothing to show.
-            <Select aria-label="Filter by project" value={projectId} onChange={(e) => change({ projectId: e.target.value, factoryId: '' })}>
-              <option value="">All projects</option>
-              {projects.map((p) => <option key={p.id} value={p.id}>{p.name}{p.archivedAt ? ' (archived)' : ''}</option>)}
-            </Select>
-          ) : null}
-          <Select aria-label="Filter by factory" value={factoryId} onChange={(e) => change({ factoryId: e.target.value })}>
-            <option value="">All factories</option>
-            {factories.filter((f) => !projectId || f.projectId === projectId || f.id === factoryId).map((f) => <option key={f.id} value={f.id}>{f.name}{f.archivedAt ? ' (archived)' : ''}</option>)}
-          </Select>
-          <Select aria-label="Archived runs" value={archived} onChange={(e) => change({ archived: e.target.value as HistoryFilters['archived'] })}>
-            <option value="hide">Without archived</option>
-            <option value="include">With archived</option>
-            <option value="only">Only archived</option>
-          </Select>
-          {filtered ? <Button variant="ghost" onClick={() => setFilters(NO_FILTERS)}>Clear filters</Button> : null}
-          <span className="spacer" />
-          <SavedViewsMenu current={filters} active={filtered} factoryName={factoryName} projectName={projectName} onApply={(view) => setFilters({ query: view.query, status: view.status, factoryId: view.factoryId, projectId: view.projectId, archived: view.archived })} />
-          {search.active ? null : <Button aria-pressed={selecting} disabled={!selecting && ids.length === 0} onClick={() => (selecting ? leaveSelection() : useHistoryView.setState({ selecting: true }))}>{selecting ? 'Done' : 'Select'}</Button>}
-        </div>
-
-        {selecting && !search.active ? (
-          <div className="history__selection" role="region" aria-label="Selected runs">
-            <span role="status" aria-live="polite">{chosen.length === 0 ? 'Choose runs to archive, delete or compare' : `${chosen.length} selected`}</span>
-            <Button size="sm" variant="ghost" disabled={ids.length === 0} onClick={() => setSelected(new Set(chosen.length === ids.length ? [] : ids))}>
-              {chosen.length === ids.length && ids.length > 0 ? 'Select none' : `Select all ${ids.length}`}
-            </Button>
-            <Button size="sm" variant="danger" icon="trash" disabled={chosen.length === 0 || bulk.busy === 'archive'} loading={bulk.busy === 'delete'} onClick={() => void bulk.run('delete', deleteChosen)}>Delete…</Button>
-            <span className="spacer" />
-            <Button size="sm" disabled={chosen.length !== 2} onClick={() => chosen[0] && chosen[1] && setComparing([chosen[0], chosen[1]])}>{chosen.length === 2 ? 'Compare' : 'Compare (choose two)'}</Button>
-            <Button size="sm" icon={archived === 'only' ? 'refresh' : 'archive'} disabled={chosen.length === 0 || bulk.busy === 'delete'} loading={bulk.busy === 'archive'} onClick={() => void bulk.run('archive', () => archiveChosen(archived === 'only'))}>
-              {archived === 'only' ? 'Restore' : 'Archive'}
-            </Button>
-          </div>
         ) : null}
+        <Select aria-label="Filter by factory" value={factoryId} onChange={(e) => change({ factoryId: e.target.value })}>
+          <option value="">All factories</option>
+          {factories.filter((f) => !projectId || f.projectId === projectId || f.id === factoryId).map((f) => <option key={f.id} value={f.id}>{f.name}{f.archivedAt ? ' (archived)' : ''}</option>)}
+        </Select>
+        <Select aria-label="Archived runs" value={archived} onChange={(e) => change({ archived: e.target.value as HistoryFilters['archived'] })}>
+          <option value="hide">Without archived</option>
+          <option value="include">With archived</option>
+          <option value="only">Only archived</option>
+        </Select>
+        {filtered ? <Button variant="ghost" onClick={() => setFilters(NO_FILTERS)}>Clear filters</Button> : null}
+        <span className="spacer" />
+        <SavedViewsMenu current={filters} active={filtered} factoryName={factoryName} projectName={projectName} onApply={(view) => setFilters({ query: view.query, status: view.status, factoryId: view.factoryId, projectId: view.projectId, archived: view.archived })} />
+      </div>
 
+      {selecting && !search.active ? (
+        <div className="page__bar history__selection" role="region" aria-label="Selected runs">
+          <Button size="sm" variant="danger" icon="trash" disabled={chosen.length === 0 || bulk.busy === 'archive'} loading={bulk.busy === 'delete'} onClick={() => void bulk.run('delete', deleteChosen)}>Delete…</Button>
+          <Button size="sm" variant="ghost" disabled={ids.length === 0} onClick={() => setSelected(new Set(chosen.length === ids.length ? [] : ids))}>
+            {chosen.length === ids.length && ids.length > 0 ? 'Select none' : `Select all ${ids.length}`}
+          </Button>
+          <span role="status" aria-live="polite">{chosen.length === 0 ? 'Choose runs to archive, delete or compare' : `${chosen.length} selected`}</span>
+          <span className="spacer" />
+          <Button size="sm" disabled={chosen.length !== 2} onClick={() => chosen[0] && chosen[1] && setComparing([chosen[0], chosen[1]])}>{chosen.length === 2 ? 'Compare' : 'Compare (choose two)'}</Button>
+          <Button size="sm" icon={archived === 'only' ? 'refresh' : 'archive'} disabled={chosen.length === 0 || bulk.busy === 'delete'} loading={bulk.busy === 'archive'} onClick={() => void bulk.run('archive', () => archiveChosen(archived === 'only'))}>
+            {archived === 'only' ? 'Restore' : 'Archive'}
+          </Button>
+        </div>
+      ) : null}
+
+      <div className="page__body page__body--flush history">
         {search.active ? (
           <section aria-label="Search results" aria-busy={search.state.status === 'loading'}>
             {search.state.status === 'loading' || search.state.status === 'idle' ? (
-              <SkeletonBlock rows={6} label="Searching runs" />
+              <div className="history__wait"><SkeletonBlock rows={6} label="Searching runs" /></div>
             ) : search.state.status === 'error' ? (
               <ErrorState title="Search failed" message={search.state.message} onRetry={search.retry} compact />
             ) : hits.length === 0 ? (
@@ -227,16 +218,16 @@ function RunHistory() {
               </EmptyState>
             ) : (
               <>
-                <p className="muted" role="status">{pluralize(hits.length, 'match', 'matches')}{search.state.hits.length >= SEARCH_LIMIT ? `, from the first ${SEARCH_LIMIT} found. Add a word to narrow it down.` : ''}</p>
-                <ul className="history__hits">
+                <p className="history__note" role="status">{pluralize(hits.length, 'match', 'matches')}{search.state.hits.length >= SEARCH_LIMIT ? `, from the first ${SEARCH_LIMIT} found. Add a word to narrow it down.` : ''}</p>
+                <ul className="rows">
                   {hits.map((hit, index) => (
-                    <li key={`${hit.run.id}:${hit.where}:${index}`}>
-                      <Link to={{ page: 'history', runId: hit.run.id, step: hit.where }} className="hit" data-nav-item>
+                    <li key={`${hit.run.id}:${hit.where}:${index}`} className="row">
+                      <Link to={{ page: 'history', runId: hit.run.id, step: hit.where }} className="row__main hit" data-nav-item>
                         <span className="hit__head">
-                          <span className="hit__title truncate">{taskTitle(hit.run.input).title}</span>
-                          <StatusPill status={live[hit.run.id]?.status ?? hit.run.status} />
+                          <span className="row__title">{taskTitle(hit.run.input).title}</span>
+                          <span className="row__sub">{hit.where === 'input' ? 'In the task' : `In ${hit.title}`} · {facts(hit.run, projectName(hit.run.projectId))}</span>
+                          <span className="row__end"><RunState status={live[hit.run.id]?.status ?? hit.run.status} /> {formatRelative(hit.run.startedAt)}</span>
                         </span>
-                        <span className="muted truncate">{hit.where === 'input' ? 'In the task' : `In ${hit.title}`} · {facts(hit.run, projectName(hit.run.projectId))} · {formatRelative(hit.run.startedAt)}</span>
                         <span className="hit__snippet">
                           {highlightSegments(hit.snippet, search.term).map((segment, i) => (segment.match ? <mark key={i}>{segment.text}</mark> : <span key={i}>{segment.text}</span>))}
                         </span>
@@ -250,46 +241,40 @@ function RunHistory() {
         ) : error ? (
           <ErrorState title="Could not load history" message={error} onRetry={reload} />
         ) : loading && !data ? (
-          <SkeletonBlock rows={8} label="Loading runs" />
+          <div className="history__wait"><SkeletonBlock rows={8} label="Loading runs" /></div>
         ) : rows.length === 0 ? (
-          <EmptyState compact icon="history" title={filtered ? 'No runs match these filters' : 'No runs yet'} description={filtered ? undefined : 'A run appears here as soon as you start a factory.'}>
+          <EmptyState icon="history" title={filtered ? 'No runs match these filters' : 'No runs yet'} description={filtered ? undefined : 'A run appears here as soon as you start a factory.'}>
             {filtered ? <Button onClick={() => setFilters(NO_FILTERS)}>Clear filters</Button> : <Button variant="primary" onClick={() => navigate({ page: 'factories' })}>Go to factories</Button>}
           </EmptyState>
         ) : (
           <section aria-label="Runs">
-            <DataTable<RunSummary>
-              className="history__table"
-              columns={[
-                {
-                  id: 'run',
-                  header: 'Run',
-                  cell: (row) => (
-                    <div className="history__cell">
-                      <Link to={{ page: 'history', runId: row.id }} className="history__link truncate" data-nav-item title={row.input}>{taskTitle(row.input).title}</Link>
-                      <span className="muted truncate">{facts(row, projectId ? undefined : projectName(row.projectId))}</span>
-                    </div>
-                  )
-                },
-                { id: 'status', header: 'Status', width: '9rem', cell: (row) => <StatusPill status={row.status} /> },
-                {
-                  id: 'time',
-                  header: 'Started',
-                  width: '9rem',
-                  cell: (row) => (
-                    <div className="history__cell history__figures">
-                      <span>{formatRelative(row.startedAt)}</span>
-                      <span className="muted">{formatDuration((row.finishedAt ?? Date.now()) - row.startedAt)}{row.usage.costUsd !== undefined ? <> · <CostLabel usage={row.usage} focusable={false} /></> : null}</span>
-                    </div>
-                  )
-                }
-              ]}
-              rows={rows}
-              getRowId={(row) => row.id}
-              selectable={selecting}
-              selectedIds={chosen}
-              onSelectedIdsChange={(next) => setSelected(new Set(next.filter((id) => ids.includes(id))))}
-            />
-            {rows.length >= LIST_LIMIT ? <p className="muted history__limit" role="note">These are the latest {LIST_LIMIT} runs. Search or filter to find older ones.</p> : null}
+            {groups.map((group) => (
+              <Fragment key={group.label}>
+                <RowsHeading count={group.runs.length}>{group.label}</RowsHeading>
+                <Rows label={group.label}>
+                  {group.runs.map((row) => (
+                    <Row
+                      key={row.id}
+                      to={{ page: 'history', runId: row.id }}
+                      {...(selecting ? { before: <span className="history__check"><Checkbox aria-label={`Select ${taskTitle(row.input).title}`} checked={selected.has(row.id)} disabled={isActiveStatus(row.status)} onChange={(on) => choose(row.id, on)} /></span> } : {})}
+                      selected={selecting && selected.has(row.id)}
+                      icon={<StatusIcon status={row.status} />}
+                      title={taskTitle(row.input).title}
+                      sub={facts(row, projectId ? undefined : projectName(row.projectId))}
+                      end={
+                        <>
+                          {row.status === 'succeeded' ? null : <RunState status={row.status} />}
+                          <span className="history__cost"><CostLabel usage={row.usage} focusable={false} /></span>
+                          <span className="history__took">{formatDuration((row.finishedAt ?? Date.now()) - row.startedAt)}</span>
+                          <span className="history__when">{formatRelative(row.startedAt)}</span>
+                        </>
+                      }
+                    />
+                  ))}
+                </Rows>
+              </Fragment>
+            ))}
+            {rows.length >= LIST_LIMIT ? <p className="history__note" role="note">These are the latest {LIST_LIMIT} runs. Search or filter to find older ones.</p> : null}
           </section>
         )}
       </div>

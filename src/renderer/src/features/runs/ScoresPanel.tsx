@@ -26,8 +26,8 @@ export function ScoresPanel({ run }: { run: Run }) {
   }, [run.id, run.status, scored])
   if (!scored || !ended || error || !data || data.length === 0) return null
   return (
-    <section className="scores" aria-label="Scores">
-      <h3 className="run-details__title">Scores</h3>
+    <section className="pane-section scores" aria-label="Scores">
+      <h3>Scores</h3>
       <ul className="scores__list">
         {data.map((r) => (
           <li key={r.id} className="scores__item">

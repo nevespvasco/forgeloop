@@ -1,14 +1,14 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { Run } from '@shared/domain'
 import { workItemLabel } from '@shared/work'
 import { api } from '@/api'
-import { StatusPill } from '@/components/Badge'
 import { CostLabel } from '@/components/CostLabel'
 import { Icon } from '@/components/Icon'
 import { Link } from '@/components/Link'
 import { Menu, type MenuItem } from '@/components/Menu'
+import { PageHeader } from '@/components/PageHeader'
 import { errorMessage } from '@/lib/errors'
-import { formatDuration, formatRelative } from '@/lib/format'
+import { formatCount, formatDuration, formatRelative, totalTokens } from '@/lib/format'
 import { navigate } from '@/lib/router'
 import { runDurationMs, triggerBadge } from '@/lib/runs'
 import { totalUsage } from '@/lib/runReducer'
@@ -20,33 +20,34 @@ import { toast } from '@/state/toasts'
 import { CompareDialog } from './CompareDialog'
 import { SendToDialog, useCanSend } from './publish'
 import { archiveRun, deleteRun } from './runActions'
+import { RunState } from './RunState'
 import { taskTitle } from './runView'
 import { StopRunButton } from './StopRunButton'
+
+/** Where a run in History goes back to. */
+export const HISTORY = { label: 'History', to: { page: 'history' } } as const
+/** A title longer than this may not fit the header, so the whole task is offered. */
+const TITLE_FITS = 48
 
 interface Props {
   run: Run
   origin: 'factory' | 'history'
   active: boolean
-  now: number
   /** The factory was edited after this run started. */
   designChanged: boolean
   /** Hide *Stop run* here when the panel the run waits on already has one. */
   canStop: boolean
-  showTask: boolean
-  onShowTask(open: boolean): void
   onOpenRun(runId: string): void
 }
 
-/** The run's name (its task), its state and facts on one line, and the menu with everything that is not needed now. */
-export function RunHeader({ run, origin, active, now, designChanged, canStop, showTask, onShowTask, onOpenRun }: Props) {
+/** The run's name (its task), its state, *Stop run*, and the menu with everything that is not needed now. In History it is the page's header. */
+export function RunHeader({ run, origin, active, designChanged, canStop, onOpenRun }: Props) {
   const factory = useCatalog((s) => s.factories.data.find((f) => f.id === run.factoryId))
   const work = useBusy<'stop' | 'start'>()
   const [comparing, setComparing] = useState(false)
   const [sending, setSending] = useState(false)
   const canSend = useCanSend()
-  const { title, more } = taskTitle(run.input)
-  const trigger = triggerBadge(run.trigger)
-  const Heading = origin === 'history' ? 'h1' : 'h2'
+  const { title } = taskTitle(run.input)
 
   const stop = (): Promise<void> =>
     work.run('stop', async () => {
@@ -115,40 +116,31 @@ export function RunHeader({ run, origin, active, now, designChanged, canStop, sh
     }
   ]
 
+  const state = (
+    <>
+      <RunState status={run.status} />
+      {run.archivedAt !== undefined ? <span className="muted">Archived</span> : null}
+    </>
+  )
+  const actions = (
+    <>
+      {active && canStop ? <StopRunButton loading={work.busy === 'stop'} onStop={() => void stop()} /> : null}
+      <Menu iconOnly label="More actions for this run" align="end" items={items} />
+    </>
+  )
+
   return (
-    <header className="run__header">
-      <div className="run__title-row">
-        <Heading className="run__title">{title}</Heading>
-        <div className="run__actions">
-          {active && canStop ? <StopRunButton loading={work.busy === 'stop'} onStop={() => void stop()} /> : null}
-          <Menu iconOnly label="More actions for this run" align="end" items={items} />
-        </div>
-      </div>
-      <p className="run__facts">
-        <StatusPill status={run.status} />
-        {run.archivedAt !== undefined ? <span>Archived</span> : null}
-        <span className="mono">{formatDuration(runDurationMs(run, now))}</span>
-        <CostLabel usage={totalUsage(run)} />
-        {origin === 'history' && factory ? <Link to={{ page: 'factory', id: run.factoryId, tab: 'task', runId: run.id }}>{run.factoryName}</Link> : <span>{run.factoryName}</span>}
-        <span title={new Date(run.startedAt).toLocaleString()}>{formatRelative(run.startedAt)}</span>
-        {trigger ? <span>{trigger.label}</span> : null}
-        {run.resumedFrom ? <Link to={origin === 'history' ? { page: 'history', runId: run.resumedFrom } : { page: 'factory', id: run.factoryId, tab: 'task', runId: run.resumedFrom }}>Continues an earlier run</Link> : null}
-        {run.origin ? (
-          run.origin.url ? (
-            <a className="run__origin" href={run.origin.url} target="_blank" rel="noreferrer noopener" title={`${run.origin.title}. Opens in your browser.`}>
-              {workItemLabel(run.origin.ref)} <Icon name="external" size={11} />
-            </a>
-          ) : (
-            <span title={run.origin.title}>{workItemLabel(run.origin.ref)}</span>
-          )
-        ) : null}
-        {more ? (
-          <button type="button" className="link-button" aria-expanded={showTask} onClick={() => onShowTask(!showTask)}>
-            {showTask ? 'Hide the task' : 'Show the whole task'}
-          </button>
-        ) : null}
-      </p>
-      {more && showTask ? <pre className="run__input" role="region" tabIndex={0} aria-label="Task">{run.input}</pre> : null}
+    <>
+      {origin === 'history' ? (
+        <PageHeader title={title} parent={HISTORY} beside={state} actions={actions} />
+      ) : (
+        <header className="pane__head run-head">
+          <h2 className="run-head__title truncate">{title}</h2>
+          {state}
+          <span className="spacer" />
+          {actions}
+        </header>
+      )}
       {run.baseCommit && !active ? (
         <CompareDialog
           run={run}
@@ -161,6 +153,48 @@ export function RunHeader({ run, origin, active, now, designChanged, canStop, sh
         />
       ) : null}
       <SendToDialog open={sending} onClose={() => setSending(false)} />
-    </header>
+    </>
+  )
+}
+
+/** The figures and origins of a run on one quiet line, and its whole task on request: the title above is cut to one line. */
+export function RunFacts({ run, origin, now, showTask, onShowTask }: Pick<Props, 'run' | 'origin'> & { now: number; showTask: boolean; onShowTask(open: boolean): void }) {
+  const factory = useCatalog((s) => s.factories.data.find((f) => f.id === run.factoryId))
+  const { title, more } = taskTitle(run.input)
+  const trigger = triggerBadge(run.trigger)
+  const usage = totalUsage(run)
+  const failed = run.stepRuns.filter((s) => s.status === 'failed').length
+  const fact = (label: string, value: ReactNode): ReactNode => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
+  return (
+    <section className="run-facts" aria-label="Facts">
+      <dl>
+        {fact('Time', formatDuration(runDurationMs(run, now)))}
+        {fact('Cost', <CostLabel usage={usage} fallback="Not known" />)}
+        {fact('Tokens', formatCount(totalTokens(usage)))}
+        {failed > 0 ? fact('Steps', <>{run.stepRuns.length} · <span className="run-facts__failed">{failed} failed</span></>) : fact('Steps', run.stepRuns.length)}
+        {fact('Started', <span title={new Date(run.startedAt).toLocaleString()}>{formatRelative(run.startedAt)}</span>)}
+        {origin === 'history' ? fact('Factory', factory ? <Link to={{ page: 'factory', id: run.factoryId, tab: 'task', runId: run.id }}>{run.factoryName}</Link> : run.factoryName) : null}
+        {trigger ? fact('Started by', trigger.label) : null}
+        {run.resumedFrom ? fact('Continues', <Link to={origin === 'history' ? { page: 'history', runId: run.resumedFrom } : { page: 'factory', id: run.factoryId, tab: 'task', runId: run.resumedFrom }}>An earlier run</Link>) : null}
+        {run.origin
+          ? fact(
+              'From',
+              run.origin.url ? (
+                <a href={run.origin.url} target="_blank" rel="noreferrer noopener" title={`${run.origin.title}. Opens in your browser.`}>
+                  {workItemLabel(run.origin.ref)} <Icon name="external" size={11} />
+                </a>
+              ) : (
+                <span title={run.origin.title}>{workItemLabel(run.origin.ref)}</span>
+              )
+            )
+          : null}
+      </dl>
+      {more || title.length > TITLE_FITS ? (
+        <button type="button" className="link-button" aria-expanded={showTask} onClick={() => onShowTask(!showTask)}>
+          {showTask ? 'Hide the task' : 'Show the whole task'}
+        </button>
+      ) : null}
+      {showTask ? <pre className="run-facts__task" role="region" tabIndex={0} aria-label="Task">{run.input}</pre> : null}
+    </section>
   )
 }

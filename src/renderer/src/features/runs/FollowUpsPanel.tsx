@@ -44,7 +44,7 @@ export function FollowUpsPanel({ run }: { run: Run }) {
   const choice: PublishChoice = { id: 'github-issue', label: 'Create a GitHub issue', icon: 'send', target: { kind: 'github-issue', repo: '', followUpId: '' } }
 
   return (
-    <section className="followups" aria-labelledby={`followups-${run.id}`}>
+    <section className="run-card followups" aria-labelledby={`followups-${run.id}`}>
       <h3 id={`followups-${run.id}`} className="followups__heading">Follow-ups <span className="muted">work a step noticed and left out{open > 0 ? '' : ', all dealt with'}</span></h3>
       <ul className="followups__list">
         {items.map((f) => {

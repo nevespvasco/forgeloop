@@ -6,7 +6,6 @@ import { isModelStepKind, MANAGER_ACTION_LABEL, MANAGER_CAUSE_LABEL, MAX_DIAGNOS
 import { describeResumePoint, resumePoint } from '@shared/resume-helpers'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
-import { Card } from '@/components/Card'
 import { ErrorState } from '@/components/EmptyState'
 import { Field, TextArea, TextInput } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
@@ -69,7 +68,7 @@ export function FailureCard({ run, designChanged, onOpenRun }: { run: Run; desig
   )
 
   return (
-    <Card as="section" className={`run-card${run.status === 'failed' ? ' run-card--failed' : ''}`} aria-label="What went wrong">
+    <section className={`run-card${run.status === 'failed' ? ' run-card--failed' : ''}`} aria-label="What went wrong">
       <div className="run-card__head">
         <Icon name={run.status === 'failed' ? 'errorCircle' : 'ban'} size={18} />
         <h3 className="run-card__title">{failureTitle(run)}</h3>
@@ -137,6 +136,6 @@ export function FailureCard({ run, designChanged, onOpenRun }: { run: Run; desig
           </div>
         </Disclosure>
       ) : null}
-    </Card>
+    </section>
   )
 }

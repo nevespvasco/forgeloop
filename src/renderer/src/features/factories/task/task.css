@@ -1,27 +1,37 @@
-/* ---------- The Task tab (the task and the run below it) ---------- */
-.run-tab {
+/*
+ * ---------- The Task tab: what to run on the left, the run on the right ----------
+ * A plain grid, not a `SplitView`: the run is one already, and the rules of a stacked split reach the one inside it.
+ */
+.task-tab {
+  display: flex;
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+.task-tab__side {
+  display: flex;
+  flex: 0 0 clamp(20rem, 27%, 28rem);
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+  border-right: 1px solid var(--border);
+}
+.task-tab__run {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.task-tab__recent .status-icon--success {
+  color: var(--text-faint);
+}
+.run-form {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
-  width: 100%;
-}
-/* The box starts something new; the console below shows what already happened. A rule keeps them apart. */
-.run-tab__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  margin-top: var(--space-2);
-  padding-top: var(--space-4);
-  border-top: 1px solid var(--border);
-}
-.run-tab__heading {
-  margin: 0;
-  font-size: var(--text-md);
-  font-weight: 600;
-}
-.card.run-form {
   gap: var(--space-3);
+  padding: var(--space-4) var(--page-pad);
 }
 .run-form__folder > div:nth-child(2) {
   display: flex;
@@ -29,13 +39,12 @@
   gap: var(--space-2);
 }
 .run-form__input {
-  min-height: 6.5rem;
-  font-size: var(--text-md);
+  min-height: 9rem;
 }
 .run-form__links {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-5);
+  flex-direction: column;
+  gap: var(--space-2);
   margin: 0;
   font-size: var(--text-sm);
 }
@@ -61,6 +70,11 @@
   flex-direction: column;
   gap: var(--space-2);
 }
+.run-form__meters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
 .run-form__spend-list {
   margin: 0;
   padding-left: var(--space-4);
@@ -68,4 +82,41 @@
 .run-form__estimate {
   margin: 0;
   font-size: var(--text-sm);
+}
+
+/* One column that scrolls as a whole: the task, the run at its own height, then the other runs. */
+@container page (max-width: 52rem) {
+  .task-tab {
+    flex-direction: column;
+    overflow: auto;
+  }
+  .task-tab__side {
+    display: contents;
+  }
+  .run-form,
+  .task-tab__run,
+  .task-tab__recent {
+    flex: none;
+  }
+  .run-form,
+  .task-tab__recent {
+    border-bottom: 1px solid var(--border);
+  }
+  .task-tab__recent {
+    order: 1;
+  }
+  .task-tab .run,
+  .task-tab .split,
+  .task-tab .split > div {
+    flex: none;
+    height: auto;
+    overflow: visible;
+  }
+}
+/* The column is narrow: what is missing goes under its title. */
+.run-form .run-needs {
+  flex-wrap: wrap;
+}
+.run-form .run-needs__list {
+  flex-basis: 100%;
 }

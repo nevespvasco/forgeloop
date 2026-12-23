@@ -30,7 +30,7 @@ export function SpendForecastNotice({ forecast }: { forecast: SpendForecast | un
         {notice.lines.map((line) => <li key={line}>{line}</li>)}
       </ul>
       {estimate && notice.tone !== 'blocked' ? <p className="muted">{estimate}</p> : null}
-      <div className="row">
+      <div className="run-form__meters">
         {limited.map((line) => <SpendMeters key={line.providerId ?? 'all'} line={{ ...line, name: line.name }} showUsage={false} />)}
       </div>
       <button type="button" className="link-button" onClick={() => navigate({ page: 'settings', section: 'providers' })}>Daily limits in Settings</button>

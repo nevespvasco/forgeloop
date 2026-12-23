@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { RunSummary } from '@shared/domain'
 import { api } from '@/api'
-import { StatusPill } from '@/components/Badge'
+import { StatusIcon, statusLabel } from '@/components/Badge'
 import { Button } from '@/components/Button'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Select } from '@/components/Fields'
+import { Icon, type IconName } from '@/components/Icon'
 import { Link } from '@/components/Link'
+import { PageHeader } from '@/components/PageHeader'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { taskTitle } from '@/features/runs/runView'
-import { boardColumns, liveInProject, overlayLive } from '@/lib/board'
+import { boardColumns, liveInProject, overlayLive, type BoardColumnId } from '@/lib/board'
 import { useNow } from '@/lib/clock'
 import { formatDuration, formatRelative } from '@/lib/format'
 import { useAsync } from '@/lib/hooks'
@@ -17,7 +19,10 @@ import { isActiveStatus } from '@/lib/runReducer'
 import { prefKey, readPref } from '@/lib/storageKeys'
 import { useCatalog } from '@/state/catalog'
 import { useLiveSummaries, useRuns } from '@/state/runs'
+import { ViewSwitch } from './ViewSwitch'
 import './board.css'
+
+const COLUMN_ICON: Record<BoardColumnId, IconName> = { 'needs-you': 'bell', running: 'play', failed: 'alert', done: 'checkCircle' }
 
 const PROJECT_PREF = 'board.project'
 
@@ -48,15 +53,17 @@ function RunCard({ run, project, now }: { run: RunSummary; project: string | und
         <span className="board-card__title">{taskTitle(run.input).title}</span>
         <span className="muted board-card__line">{[run.factoryName, project].filter(Boolean).join(' · ')}</span>
         <span className="board-card__foot">
-          <StatusPill status={run.status} />
-          <span className="muted">{active ? took : `${took} · ${formatRelative(run.startedAt, now)}`}</span>
+          <StatusIcon status={run.status} />
+          {run.status === 'failed' || run.status === 'cancelled' ? <span>{statusLabel(run.status)}</span> : null}
+          <span>{took}</span>
+          {active ? null : <span className="board-card__when">{formatRelative(run.startedAt, now)}</span>}
         </span>
       </Link>
     </li>
   )
 }
 
-/** Runs by state, across every project or within one: what needs you, what is going, what ended early and what is done. */
+/** Runs by state, across every project or within one: what needs you, what is going, what ended early and what is done. Each column scrolls by itself. */
 export function RunBoard() {
   const finished = useRuns((s) => s.finishedTick)
   const started = useRuns((s) => s.startedTick)
@@ -98,19 +105,24 @@ export function RunBoard() {
 
   const empty = columns.every((c) => c.total === 0)
   return (
-    <>
-      {projects.length > 1 || projectId ? (
-        <div className="toolbar">
-          <Select aria-label="Show runs of project" value={projectId} onChange={(e) => choose(e.target.value)}>
-            <option value="">All projects</option>
-            {projects.filter((p) => !p.archivedAt || p.id === projectId).map((p) => <option key={p.id} value={p.id}>{p.name}{p.archivedAt ? ' (archived)' : ''}</option>)}
-          </Select>
-        </div>
-      ) : null}
+    <div className="page">
+      <PageHeader
+        title="History"
+        actions={
+          projects.length > 1 || projectId ? (
+            <Select aria-label="Show runs of project" value={projectId} onChange={(e) => choose(e.target.value)}>
+              <option value="">All projects</option>
+              {projects.filter((p) => !p.archivedAt || p.id === projectId).map((p) => <option key={p.id} value={p.id}>{p.name}{p.archivedAt ? ' (archived)' : ''}</option>)}
+            </Select>
+          ) : undefined
+        }
+      >
+        <ViewSwitch board />
+      </PageHeader>
       {error && !data ? (
         <ErrorState title="Could not load the board" message={error} onRetry={reload} />
       ) : loading && !data ? (
-        <SkeletonBlock rows={8} label="Loading runs" />
+        <div className="page__body"><SkeletonBlock rows={8} label="Loading runs" /></div>
       ) : empty && projectId ? (
         <EmptyState icon="layers" title="No runs in this project" description="Runs of its factories show up here once they start.">
           <Button onClick={() => choose('')}>Show all projects</Button>
@@ -123,19 +135,23 @@ export function RunBoard() {
         <div className="board">
           {columns.map((column) => (
             <section key={column.id} className="board__column" aria-labelledby={`board-${column.id}`}>
-              <h2 id={`board-${column.id}`} className="board__title">{column.title} <span className="muted">{column.total}</span></h2>
-              {column.runs.length === 0 ? (
-                <p className="muted board__empty">{column.empty}</p>
-              ) : (
-                <ul className="board__cards">{column.runs.map((run) => <RunCard key={run.id} run={run} project={projectOf(run)} now={now} />)}</ul>
-              )}
-              {column.total > column.runs.length ? (
-                <p className="muted board__empty">The latest {column.runs.length} of {column.total}. <Link to={{ page: 'history' }}>See all in the list</Link></p>
-              ) : null}
+              <h2 id={`board-${column.id}`} className={`board__title${column.runs.length > 0 ? ` board__title--${column.id}` : ''}`}>
+                <Icon name={COLUMN_ICON[column.id]} size={14} /> {column.title} <span className="page-header__count">{column.total}</span>
+              </h2>
+              <div className="board__scroll">
+                {column.runs.length === 0 ? (
+                  <p className="board__note">{column.empty}</p>
+                ) : (
+                  <ul className="board__cards">{column.runs.map((run) => <RunCard key={run.id} run={run} project={projectOf(run)} now={now} />)}</ul>
+                )}
+                {column.total > column.runs.length ? (
+                  <p className="board__note">The latest {column.runs.length} of {column.total}. <Link to={{ page: 'history' }}>See all in the list</Link></p>
+                ) : null}
+              </div>
             </section>
           ))}
         </div>
       )}
-    </>
+    </div>
   )
 }

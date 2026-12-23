@@ -3,7 +3,6 @@ import type { Artifact, Run, StepRun } from '@shared/domain'
 import { api } from '@/api'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
-import { Card } from '@/components/Card'
 import { ErrorState } from '@/components/EmptyState'
 import { Icon } from '@/components/Icon'
 import { SkeletonBlock } from '@/components/Skeleton'
@@ -260,7 +259,7 @@ export function ArtifactsPanel({ run, active, folded, primary }: PanelProps) {
   const hasFailure = artifactsError !== undefined || eventsError !== undefined
   if (all.length === 0) {
     if (uncommitted.length === 0 && !committed && !hasFailure) return null
-    return <Card as="section" className="run-card" aria-label="Applied files">{loadFailures}{commit}</Card>
+    return <section className="run-card" aria-label="Applied files">{loadFailures}{commit}</section>
   }
 
   const apply = async (items: Artifact[]): Promise<void> => {
@@ -345,7 +344,7 @@ export function ArtifactsPanel({ run, active, folded, primary }: PanelProps) {
   const untouched = uncommitted.length === 0 && !committed && eventsError === undefined && neverApplied && Object.keys(applied).length === 0 && !run.stepRuns.some((s) => s.cliEdits || s.pullRequest?.result)
 
   return (
-    <Card as="section" className="run-card" id="proposed-files" aria-labelledby="artifacts-heading">
+    <section className="run-card" id="proposed-files" aria-labelledby="artifacts-heading">
       {loadFailures}
       <div className="run-card__head">
         <Icon name="file" size={18} />
@@ -390,6 +389,6 @@ export function ArtifactsPanel({ run, active, folded, primary }: PanelProps) {
           {commit}
         </>
       ) : null}
-    </Card>
+    </section>
   )
 }

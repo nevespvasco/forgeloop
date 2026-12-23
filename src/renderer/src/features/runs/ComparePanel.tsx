@@ -48,7 +48,7 @@ export function ComparePanel({ run, onOpenRun }: { run: Run; onOpenRun(runId: st
   ]
   return (
     <section className="run-compare" aria-label="Comparison">
-      <h3 className="run-details__title">Compared with the earlier run</h3>
+      <h3>Compared with the earlier run</h3>
       <table className="run-compare__table">
         <thead>
           <tr>

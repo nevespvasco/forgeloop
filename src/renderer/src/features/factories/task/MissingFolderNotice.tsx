@@ -19,7 +19,7 @@ export function MissingFolderNotice({ factory }: { factory: Factory }) {
         <strong>The project folder is missing.</strong> {describeMissingFolder(uses)}{' '}
         <span className="muted">({uses.length === 1 ? 'step' : 'steps'}: {titles})</span>
       </p>
-      <div className="row">
+      <div className="run-form__folder-action">
         <Button size="sm" icon="folder" onClick={() => navigate({ page: 'projects', ...(factory.projectId ? { id: factory.projectId, tab: 'settings' as const } : {}) })}>Choose the folder</Button>
       </div>
     </Callout>
