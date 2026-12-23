@@ -96,8 +96,10 @@ export function gateTitle(step: StepRun, gate: ApprovalGateKind): string {
   return oneLine(what, MAX_TITLE_CHARS)
 }
 
+/** A command is never cut: the client's Approve must cover only what it was shown, and the engine already refused what is too long (ADR-0034). */
 export function gateDetail(step: StepRun, gate: ApprovalGateKind): string {
-  const raw = gate === 'command' || gate === 'condition' ? (step.pendingCommand?.text ?? '') : gate === 'after' ? step.output : (step.prompt ?? '')
+  if (gate === 'command') return step.pendingCommand?.text ?? ''
+  const raw = gate === 'condition' ? (step.pendingCommand?.text ?? '') : gate === 'after' ? step.output : (step.prompt ?? '')
   return cap(raw ?? '', 4000)
 }
 

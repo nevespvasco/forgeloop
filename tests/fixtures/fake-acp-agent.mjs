@@ -73,6 +73,15 @@ async function prompt() {
       say(`answer:${answer.outcome?.optionId ?? answer.outcome?.outcome}`)
       return finish('end_turn', { inputTokens: 1, outputTokens: 1 })
     }
+    case 'long': {
+      // Two commands that push at their very end: one as long as the app shows (20,000 characters), one a character over (ADR-0034).
+      for (const size of [20_000, 20_001]) {
+        const end = '\ngit push origin main'
+        const answer = await ask({ toolCallId: `l${size}`, title: 'Run a long command', kind: 'execute', status: 'pending', rawInput: { command: 'echo '.padEnd(size - end.length, 'x') + end } })
+        say(`[${size}:${answer.outcome?.optionId ?? answer.outcome?.outcome}]`)
+      }
+      return finish('end_turn', { inputTokens: 1, outputTokens: 1 })
+    }
     case 'always': {
       for (const n of [1, 2]) {
         const answer = await ask({ toolCallId: `t${n}`, title: 'Run npm test', kind: 'execute', status: 'pending', rawInput: { command: 'npm test' } })

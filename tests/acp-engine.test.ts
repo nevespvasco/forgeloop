@@ -56,6 +56,16 @@ describe('an ACP agent inside a run (ADR-0053)', () => {
     expect(denied.finished.status).toBe('succeeded') // a refusal is told to the agent, it does not stop the run
   })
 
+  it('shows a long command whole, and refuses one over the limit without asking', async () => {
+    const { asked, output, events } = await runAgent('long')
+    expect(asked).toEqual(['command'])
+    const shown = events.flatMap((e) => (e.type === 'approval.requested' ? [e.step.pendingCommand?.text ?? ''] : []))
+    expect(shown.map((t) => t.length)).toEqual([20_000])
+    expect(shown[0]?.endsWith('\ngit push origin main')).toBe(true)
+    expect(output).toBe('[20000:ao][20001:ro]')
+    expect(events.filter((e) => e.type === 'policy.decision')).toMatchObject([{ verdict: 'deny', ruleId: 'ask.too-long', program: 'echo' }])
+  })
+
   it('lets the policy answer for a person, and records it', async () => {
     const { asked, output, events } = await runAgent('permission', { autonomy: autonomousPolicy() })
     expect(asked).toEqual([])

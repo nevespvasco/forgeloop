@@ -6,7 +6,8 @@ import { AppError } from '../src/core/errors'
 import type { Chunk, GenerateRequest, ModelProvider, PermissionAnswer } from '../src/core/providers/types'
 import { factory, host, step, type ApprovalDecision } from './engine-helpers'
 import { EDIT_IN_PLACE_RULE, FILE_PROPOSAL_RULE } from '../src/shared/artifacts'
-import { autonomousPolicy } from '../src/shared/autonomy-helpers'
+import { autonomousPolicy, guardedPolicy } from '../src/shared/autonomy-helpers'
+import { MAX_ASK_TEXT } from '../src/core/policy/ask-text'
 
 const access = (level: CommandAccess['level'], ask: string[] = ['git push']): CommandAccess => ({ level, allowed: [], ask })
 
@@ -132,6 +133,82 @@ describe('a CLI provider asking to run a command during a step', () => {
       { action: 'reject', reason: 'not on main', command: { text: 'git push origin main' } },
       { action: 'approve', command: { text: 'pnpm test' } }
     ])
+  })
+
+  describe('a long request (never cut: shown whole or refused)', () => {
+    const END = '\ngit push origin main'
+    const long = (size: number, start = 'echo ') => start.padEnd(size - END.length, 'x') + END
+
+    /** Runs one step that asks for each call in turn, and approves whatever reaches a person. */
+    async function answersTo(
+      calls: { tool: string; text: string; outsideProject?: boolean; toolKind?: 'fetch' }[],
+      options: { trigger?: 'manual' | 'autopilot'; autonomy?: ReturnType<typeof autonomousPolicy>; always?: boolean } = {}
+    ) {
+      const answers: PermissionAnswer[] = []
+      const provider: ModelProvider = {
+        id: 'fake',
+        name: 'Fake',
+        async *generate(request): AsyncGenerator<Chunk> {
+          for (const call of calls) answers.push(await (request.onPermission as NonNullable<GenerateRequest['onPermission']>)(call))
+          yield { type: 'text', text: 'done' }
+          yield { type: 'usage', usage: { inputTokens: 1, outputTokens: 1 } }
+        }
+      }
+      const { h, events } = host(provider, { resolveProvider: resolver(provider), requestApproval: async () => ({ action: 'approve', ...(options.always ? { always: true } : {}) }) })
+      const r = createRun(factory([step({ id: 'a', kind: 'generate', prompt: 'a' })], { ...project, unattendedCommandAccess: true }), 'task', { trigger: options.trigger ?? 'manual', autonomy: options.autonomy })
+      const finished = await executeRun({ run: r, host: h, signal: new AbortController().signal })
+      const shown = events.flatMap((e) => (e.type === 'approval.requested' ? [e.step.pendingCommand?.text] : []))
+      const rules = events.flatMap((e) => (e.type === 'policy.decision' ? [e.ruleId] : []))
+      return { answers, shown, rules, status: finished.status }
+    }
+
+    it('shows a command just under and at the limit whole, to its last character', async () => {
+      const texts = [long(MAX_ASK_TEXT - 1), long(MAX_ASK_TEXT)]
+      const { answers, shown } = await answersTo(texts.map((text) => ({ tool: 'Bash', text })))
+      expect(shown).toEqual(texts)
+      expect(answers).toEqual([{ allow: true }, { allow: true }])
+    })
+
+    it('refuses one just over and far over the limit without asking, tells the model why, and the step goes on', async () => {
+      for (const autonomy of [undefined, autonomousPolicy()])
+        for (const trigger of ['manual', 'autopilot'] as const) {
+          const { answers, shown, rules, status } = await answersTo([MAX_ASK_TEXT + 1, 1_500_000].map((size) => ({ tool: 'Bash', text: long(size) })), { trigger, autonomy })
+          expect(shown).toEqual([])
+          expect(answers).toMatchObject([{ allow: false, reason: expect.stringContaining('20001 characters') }, { allow: false, reason: expect.stringContaining('Split it') }])
+          expect(rules).toEqual(['ask.too-long', 'ask.too-long'])
+          expect(status).toBe('succeeded')
+        }
+    })
+
+    it('finds an ask-first command after the first 2000 characters, whatever the level allows', async () => {
+      const autonomy = autonomousPolicy()
+      autonomy.permissions.askFirst = ['git push']
+      const { shown } = await answersTo([{ tool: 'Bash', text: 'echo hi' }, { tool: 'Bash', text: long(5000) }], { autonomy })
+      expect(shown).toEqual([long(5000)])
+    })
+
+    it('does not let "always allow" for one long command cover another that starts the same', async () => {
+      const autonomy = guardedPolicy()
+      autonomy.permissions.askFirst = []
+      autonomy.permissions.allowAlways = 'run'
+      autonomy.permissions.unmatched = 'ask'
+      const start = 'node '.padEnd(3000, 'x')
+      const { shown } = await answersTo([`${start}1`, `${start}1`, `${start}2`].map((text) => ({ tool: 'Bash', text, toolKind: 'fetch' as const })), { autonomy: { ...autonomy, permissions: { ...autonomy.permissions, network: 'ask' } }, always: true })
+      expect(shown).toEqual([`${start}1`, `${start}2`])
+    })
+
+    it('still lets the policy settle a large file edit by its kind, but never puts one it cannot show before a person', async () => {
+      const text = JSON.stringify({ content: 'x'.repeat(MAX_ASK_TEXT) })
+      const { answers, shown, rules } = await answersTo([{ tool: 'Write', text }, { tool: 'Write', text, outsideProject: true }], { autonomy: autonomousPolicy() })
+      expect(answers).toMatchObject([{ allow: true }, { allow: false }])
+      expect(shown).toEqual([])
+      expect(rules).toEqual(['files.edits', 'ask.too-long'])
+    })
+
+    it('marks the characters that can hide or reorder a command, and keeps its lines', async () => {
+      const { shown } = await answersTo([{ tool: 'Bash', text: 'ls\r\n\techo \u202egnp\u200b\u0007\rx\u061c\u00ad' }])
+      expect(shown).toEqual(['ls\n\techo \ufffdgnp\ufffd\ufffd\ufffdx\ufffd\ufffd'])
+    })
   })
 
   it('does not offer commands on an unattended run, until the factory opts in', async () => {

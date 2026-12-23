@@ -468,7 +468,8 @@ Most OpenAI-style services need no code at all: add a custom *OpenAI-compatible*
   decides what a step gets; `providers/command-access.ts` turns it into `--settings` permission rules. What the rules do not
   settle is sent to the user through a private bridge: the CLI starts `out/main/approval-bridge.mjs` as an MCP server, which
   forwards each question over a unix socket (`providers/approval-bridge/server.ts`, a `0700` folder, a token) to the engine's
-  `command` gate. Allow lets the call go ahead; Deny is told to the model and the step carries on. Schedule and CI runs get
+  `command` gate. Allow lets the call go ahead; Deny is told to the model and the step carries on.
+  The gate judges and shows the whole text of a request, and refuses one too long to read (`policy/ask-text.ts`). Schedule and CI runs get
   this only when the factory sets `unattendedCommandAccess`.
 * **No folder**: building `{{files}}` and running a command fail the step, `{{diff}}` is empty and artifacts cannot be
   applied. The renderer surfaces this up front ([ADR-0024](adr/0024-project-folder-first.md)): a new factory opens on the

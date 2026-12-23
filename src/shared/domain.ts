@@ -1077,7 +1077,7 @@ export interface Usage {
 export interface ApprovalCommand {
   /** The tool the CLI wants to use, e.g. `Bash`. */
   tool: string
-  /** What it wants to run: the shell command, or a short summary of the other input. Capped. */
+  /** What it wants to run: the whole shell command, or the other input. Never cut: one too long to show is refused instead (ADR-0034). */
   text: string
   /** The policy would remember an "always allow" answer for the rest of the run (ADR-0052): the UI offers the button. */
   canAlways?: boolean

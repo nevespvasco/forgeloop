@@ -267,6 +267,21 @@ describe('what the app accepts from an agent', () => {
     expect(parseUpdate({ sessionUpdate: 'usage_update', cost: { amount: 1.5, currency: 'EUR' } })).toEqual({ kind: 'cost', amount: 1.5, currency: 'EUR' })
   })
 
+  it('keeps the whole text of a permission question, its lines and its arguments, and caps only what the timeline shows', () => {
+    const ask = (rawInput: unknown, title = 'Run') => parsePermission({ toolCall: { toolCallId: 't', kind: 'execute', title, rawInput }, options: [] })?.text
+    const long = `echo ${'x'.repeat(30_000)}\ngit push`
+    expect(ask({ command: long })).toBe(long)
+    expect(ask(long)).toBe(long)
+    expect(ask({ command: 'git', args: ['push', 'origin'] })).toBe('git push origin')
+    expect(ask({ command: 'git', args: 'push' })).toBe('git push')
+    expect(ask({ command: 'git', args: ['push', 1, { a: 2 }] })).toBe('git push 1 {"a":2}')
+    expect(ask({ command: ['git', 'push'] })).toBe('git push')
+    expect(ask(undefined, long)).toBe(long)
+    expect(ask({ command: '' }, 'Run')).toBe('{"command":""}')
+    const update = parseUpdate({ sessionUpdate: 'tool_call', toolCallId: 't', title: 'Run', rawInput: { command: long } })
+    expect(update?.kind === 'tool' && update.call.input?.length).toBe(2001)
+  })
+
   it('rejects a permission request with no usable shape', () => {
     expect(parsePermission({})).toBeNull()
     expect(parsePermission({ toolCall: { toolCallId: 't' }, options: 'all' })).toBeNull()

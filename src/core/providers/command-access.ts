@@ -4,9 +4,6 @@ import type { CommandAccess } from '@shared/domain'
 export const PERMISSION_SERVER = 'forgeloop_approval'
 export const PERMISSION_TOOL = `mcp__${PERMISSION_SERVER}__approve`
 
-/** The longest text of a tool call shown for approval. The text is the model's own, so it is capped, never trusted. */
-export const MAX_ASK_TEXT = 2000
-
 export { isClaudeCli } from '@shared/domain-helpers'
 
 /**
@@ -141,7 +138,7 @@ export function commandAccessArgs(access: CommandAccess, bridge?: { mcpConfigFil
   return args
 }
 
-/** What a tool call is about, as one capped line for the person who is asked. */
+/** What a tool call is about: the command, path or URL as the model wrote it, else its input as JSON. Whole: the engine's gate judges it and refuses what is too long to show. */
 export function describeToolCall(tool: string, input: unknown): string {
   const record = input && typeof input === 'object' ? (input as Record<string, unknown>) : {}
   let text: string
@@ -155,5 +152,5 @@ export function describeToolCall(tool: string, input: unknown): string {
       text = ''
     }
   }
-  return (text.length > MAX_ASK_TEXT ? `${text.slice(0, MAX_ASK_TEXT)}…` : text) || tool
+  return text || tool
 }

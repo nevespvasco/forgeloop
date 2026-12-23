@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { PermissionRequest } from 'aifactory-ui'
+import { PermissionRequest, ScrollArea } from 'aifactory-ui'
 import type { StepRun } from '@shared/domain'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
@@ -58,7 +58,8 @@ export function ToolRequestPanel({ runId, step, projectPath }: Props) {
         target={{ icon: <Icon name="terminal" size={14} />, label: p.target }}
         reason={p.reason}
         detailsTitle={p.detailsTitle}
-        details={p.details.map((d) => ({ id: d.id, icon: <Icon name={d.id === 'cwd' ? 'folder' : 'terminal'} size={14} />, label: <span className="mono">{d.text}</span> }))}
+        details={p.details.map((d) => ({ id: d.id, icon: <Icon name={d.id === 'cwd' ? 'folder' : 'terminal'} size={14} />, label: d.id === 'cwd' ? <span className="mono">{d.text}</span> : <ScrollArea type="auto" maxHeight="40vh" aria-label={isShell ? 'Command it wants to run' : 'What it wants to do'}><span className="mono block whitespace-pre-wrap break-words">{d.text}</span></ScrollArea> }))}
+        detailsMore={ask.text.length > 1000 || ask.text.split('\n').length > 10 ? `${ask.text.length.toLocaleString()} characters. Scroll to read all of it.` : undefined}
         scopes={p.scopes}
         animateIn={false}
         onAllow={(scope) => void send(scope.value === 'always' ? 'always' : 'allow')}
