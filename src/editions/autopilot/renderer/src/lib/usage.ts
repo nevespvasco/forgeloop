@@ -21,7 +21,7 @@ export interface UsageTaskLine extends UsageLine {
   projectId: string
   taskId: string
   project: string
-  /** Share of the task's cost that went to fixing its checks, 0..1. */
+  /** Share of the task's cost that went to its fix runs, 0..1. */
   fixShare: number
 }
 
@@ -72,7 +72,7 @@ export function usageView(h: UsageHistory): UsageView {
   const summary = [
     `Today ${amount(measure, values[n - 1] ?? 0)}.`,
     `Last 7 days ${amount(measure, weekTotal)}${measure === 'usd' ? ` and ${tokenCount(sum(last(h.all.tokens, week)))} tokens` : ''}${changeWords(changeOf(weekTotal, sum(before(values, week) ?? [])), 'the 7 before')}.`,
-    ...(fixes > 0 && weekTotal > 0 ? [`${Math.round((fixes / weekTotal) * 100)}% of it was to fix what failed after a pull request.`] : [])
+    ...(fixes > 0 && weekTotal > 0 ? [`${Math.round((fixes / weekTotal) * 100)}% of it went to fix runs after a pull request was opened.`] : [])
   ]
 
   const ranges: TrendRange[] = [7, 14, 30]

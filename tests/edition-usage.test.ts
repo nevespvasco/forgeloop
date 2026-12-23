@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { localMidnight, taskRequestId, usageHistory, type UsageRun } from '@autopilot/shared/usage'
 import { changeOf, usageView, windowLine } from '../src/editions/autopilot/renderer/src/lib/usage'
+import { mockWorld } from '../src/editions/autopilot/renderer/src/mock-data'
 import type { TaskRow } from '@autopilot/shared/types'
 
 const NOW = new Date(2026, 11, 12, 15, 30).getTime()
@@ -53,12 +54,50 @@ describe('the usage history', () => {
     expect(eng?.runs.reduce((a, b) => a + b, 0)).toBe(3)
   })
 
+  it('counts the fix runs the services start, which have the same trigger as the task runs and come from the pull request', () => {
+    const pull: UsageRun['origin'] = { ref: { source: 'github', kind: 'pr', repo: 'acme/api', number: 7 }, title: 'One', url: 'https://github.com/acme/api/pull/7' }
+    const h = usageHistory({
+      now: NOW,
+      days: 3,
+      projects,
+      // The row only names the newest fix run: the ones before are found by their pull request.
+      rows: rows.map((r) => (r.taskId === 'ENG-1' ? { ...r, fixRunId: 'fix-review' } : r)),
+      runs: [
+        run('r-now', day(2), 4, { projectId: 'p1', requestId: taskRequestId('p1', 'ENG-1'), origin: { ref: { source: 'linear', id: 'ENG-1' }, title: 'One', url: 'https://linear.app/acme/issue/ENG-1' } }),
+        run('fix-checks', day(1), 0.5, { projectId: 'p1', requestId: `ci-fix:acme/api#7:${'a'.repeat(40)}`, origin: pull }),
+        run('fix-review', day(0), 0.25, { projectId: 'p1', origin: pull }),
+        // Of a task that is no longer on the board: still a fix, of no task.
+        run('fix-gone', day(0), 1, { projectId: 'p2', origin: { ref: { source: 'github', kind: 'pr', repo: 'acme/ops', number: 3 }, title: 'x', url: 'u' } })
+      ]
+    })
+    expect(h.tasks.costUsd).toEqual([4, 0, 0])
+    expect(h.fixes.costUsd).toEqual([0, 0.5, 1.25])
+    expect(h.fixes.runs).toEqual([0, 1, 2])
+    expect(h.topTasks).toHaveLength(1)
+    expect(h.topTasks[0]).toMatchObject({ taskId: 'ENG-1', fixCostUsd: 0.75, costUsd: [4, 0.5, 0.25] })
+  })
+
   it('ignores usage that is not a finite positive number and keeps a run of a removed project under that name', () => {
     const h = usageHistory({ now: NOW, days: 3, projects, rows: [], runs: [run('bad', day(0), Number.NaN, { projectId: 'gone', usage: { inputTokens: -5, outputTokens: Number.POSITIVE_INFINITY, costUsd: Number.NaN } })] })
     expect(h.all.costUsd).toEqual([0, 0, 0])
     expect(h.all.tokens).toEqual([0, 0, 0])
     expect(h.all.runs).toEqual([0, 0, 1])
     expect(h.projects[0]?.name).toBe('Removed project')
+  })
+})
+
+describe('the usage of the preview data', () => {
+  it('has runs shaped like the real ones, so its fixes are told apart the same way', () => {
+    const world = mockWorld(NOW)
+    expect(new Set(world.summaries.map((r) => r.trigger))).toEqual(new Set(['autopilot']))
+    const h = usageHistory({ now: NOW, projects: world.projects, rows: world.tasks, runs: world.summaries })
+    const total = (values: number[]): number => values.reduce((a, b) => a + b, 0)
+    expect(total(h.fixes.runs)).toBeGreaterThan(0)
+    expect(total(h.tasks.runs)).toBeGreaterThan(total(h.fixes.runs))
+    // The older runs belong to no task on the board: only a task that had fixes has a cost for them.
+    const fixed = new Set(world.tasks.filter((t) => (t.fixAttempts ?? 0) > 0).map((t) => t.taskId))
+    expect(h.topTasks.some((t) => t.fixCostUsd > 0)).toBe(true)
+    expect(h.topTasks.filter((t) => t.fixCostUsd > 0).every((t) => fixed.has(t.taskId))).toBe(true)
   })
 })
 
@@ -79,7 +118,7 @@ describe('the usage screen', () => {
     expect(view.measure).toBe('usd')
     expect(view.summary[0]).toBe('Today $3.00.')
     expect(view.summary[1]).toMatch(/^Last 7 days \$16\.50 and \d+k tokens, \d+% more than the 7 before\.$/)
-    expect(view.summary[2]).toBe('6% of it was to fix what failed after a pull request.')
+    expect(view.summary[2]).toBe('6% of it went to fix runs after a pull request was opened.')
   })
 
   it('offers 7, 14 and 30 days, with the period before only where it fits, in dollars and cents', () => {
