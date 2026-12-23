@@ -325,7 +325,7 @@ The list is in **Settings → Runs**. A project can switch single entries off on
 * **Change one:** a template's **⋯ → Edit template…** opens it for editing (details, steps, models, skills,
   files). Then **Save** (**Save as my version** for a built-in one), or **Save as new…** to keep the original too. Updating a built-in one saves
   *your* version in its place; **⋯ → Restore original** brings the built-in one back.
-* **Make one:** open a factory's actions menu → **Save as template…**. It appears under **Your templates**, where you
+* **Make one:** open a factory's actions menu → **Save as template…**. It appears under **Yours** on the Templates page, where you
   can rename, edit or delete it.
 
 | A template keeps | A template drops |
