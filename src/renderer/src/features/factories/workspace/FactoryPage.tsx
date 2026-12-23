@@ -7,21 +7,20 @@ import { TaskTab } from '../task/TaskTab'
 import { MissingProjectNotice } from '@/features/projects/ProjectChoice'
 import { useDocumentTitle } from '@/lib/hooks'
 import { doneTabs, providerProblems, readiness, runBlockers } from '@/lib/factoryFlow'
-import { navigate, type FactoryTab } from '@/lib/router'
+import { FACTORY_TABS, navigate, type FactorySettingsPart, type FactoryTab } from '@/lib/router'
 import { isProviderUsable, useCatalog } from '@/state/catalog'
 import { useUi } from '@/state/ui'
 import { ModelSectionBody } from '../model/ModelTab'
 import { StepsSectionBody } from '../steps/StepsTab'
 import { FactorySkills } from '../skills/SkillsTab'
 import { useFactoryDraft, type FactoryDraft } from '../useFactoryDraft'
-import { FlowFooter, NewFactoryNote, TAB_LABEL } from './FlowNav'
-import { SettingsDrawer, type DrawerSection } from './SettingsDrawer'
+import { FactorySettingsTab } from './FactorySettingsTab'
 import { WorkspaceHeader } from './WorkspaceHeader'
 import './workspace.css'
 
 // The parts of a factory are tabs, in the order it is walked through. Task is also where it runs (ADR-0041). The project
 // folder decides what {{files}}, {{diff}}, commands and applied files can do, so it is among the first (ADR-0024).
-const TAB_IDS: readonly FactoryTab[] = ['task', 'steps', 'model', 'skills']
+const TAB_LABEL: Record<FactoryTab, string> = { task: 'Task', steps: 'Steps', model: 'Models', skills: 'Skills', settings: 'Settings' }
 const SETUP_BODY: Partial<Record<FactoryTab, (draft: FactoryDraft) => ReactNode>> = {
   steps: (draft) => <StepsSectionBody draft={draft} />,
   model: (draft) => <ModelSectionBody draft={draft} />,
@@ -32,10 +31,12 @@ interface Props {
   id: string
   tab: FactoryTab
   runId?: string
+  /** The part of the Settings tab a link asked for. */
+  part?: FactorySettingsPart
 }
 
 /** A factory: its name and actions, then the tabs it is set up and run from. */
-export function FactoryWorkspace({ id, tab, runId }: Props) {
+export function FactoryWorkspace({ id, tab, runId, part }: Props) {
   const draft = useFactoryDraft(id)
   const { factory, load } = draft
   const runRequest = useUi((s) => s.runRequest)
@@ -51,13 +52,10 @@ export function FactoryWorkspace({ id, tab, runId }: Props) {
   }, [factory, providers, settings])
   useDocumentTitle(factory ? `${factory.name} · Forgeloop` : 'Factory · Forgeloop')
 
-  // The settings drawer sits over the Task tab, so Ctrl/Cmd+Enter from another tab or the drawer jumps to Task, which
-  // then consumes the request.
-  const drawer: DrawerSection | null = tab === 'safety' || tab === 'schedule' ? tab : null
-  const shownTab: FactoryTab = drawer ? 'task' : tab
+  // Running from another tab goes to Task, which then consumes the request.
   useEffect(() => {
-    if (runRequest?.factoryId === id && shownTab !== 'task') navigate({ page: 'factory', id, tab: 'task' })
-  }, [runRequest, id, shownTab])
+    if (runRequest?.factoryId === id && tab !== 'task') navigate({ page: 'factory', id, tab: 'task' })
+  }, [runRequest, id, tab])
 
   if (load === 'loading') {
     return (
@@ -78,28 +76,23 @@ export function FactoryWorkspace({ id, tab, runId }: Props) {
   }
 
   const done = doneTabs(factory)
-  const tabs: readonly TabItem<FactoryTab>[] = TAB_IDS.map((tabId) => ({ id: tabId, label: TAB_LABEL[tabId], ...((done as ReadonlySet<string>).has(tabId) ? { done: true } : {}) }))
-  const body = SETUP_BODY[shownTab]
+  const tabs: readonly TabItem<FactoryTab>[] = FACTORY_TABS.map((tabId) => ({ id: tabId, label: TAB_LABEL[tabId], ...((done as ReadonlySet<string>).has(tabId) ? { done: true } : {}) }))
+  const body = SETUP_BODY[tab]
 
   return (
     <div className="page page--fill workspace">
-      <WorkspaceHeader draft={draft} project={project} ready={ready} settingsOpen={drawer !== null} onRun={() => requestRun(id)} />
+      <WorkspaceHeader draft={draft} project={project} ready={ready} onRun={() => requestRun(id)} />
       <div className="workspace__tabs">
-        <Tabs label="Factory sections" idPrefix="workspace" tabs={tabs} value={shownTab} onChange={(next) => navigate({ page: 'factory', id, tab: next })} />
+        <Tabs label="Factory sections" idPrefix="workspace" tabs={tabs} value={tab} onChange={(next) => navigate({ page: 'factory', id, tab: next })} />
       </div>
-      <div className="workspace__panel" {...tabPanelProps('workspace', shownTab)}>
-        {body || shownTab === 'task' ? (
-          <div className="tab-scroll" key={tab}>
-            <div className="setup-tab">
-              {shownTab === 'task' ? <NewFactoryNote factoryId={id} /> : null}
-              <MissingProjectNotice draft={draft} />
-              {shownTab === 'task' ? <TaskTab factory={factory} runId={runId} draft={draft} /> : body?.(draft)}
-              <FlowFooter factoryId={id} tab={shownTab} />
-            </div>
+      <div className="workspace__panel" {...tabPanelProps('workspace', tab)}>
+        <div className="tab-scroll" key={tab}>
+          <div className="setup-tab">
+            <MissingProjectNotice draft={draft} />
+            {tab === 'task' ? <TaskTab factory={factory} runId={runId} draft={draft} /> : tab === 'settings' ? <FactorySettingsTab draft={draft} part={part} /> : body?.(draft)}
           </div>
-        ) : null}
+        </div>
       </div>
-      <SettingsDrawer draft={draft} section={drawer} onClose={() => navigate({ page: 'factory', id, tab: 'task' })} />
     </div>
   )
 }

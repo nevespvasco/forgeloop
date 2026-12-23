@@ -167,8 +167,8 @@ try {
   await sleep(300)
   await shot('02-factory')
   // The setup is a path of tabs (ADR-0041, ADR-0043); Safety and budget and the Schedule moved into the settings drawer.
-  for (const name of ['Task', 'Steps', 'Model strategy', 'Skills']) await page.getByRole('tab', { name, exact: true }).waitFor({ timeout: 5000 })
-  if ((await page.getByRole('tab', { name: /^(Basics|Project|Design|Context|Setup|Run|Safety and budget|Schedule)$/ }).count()) !== 0) throw new Error('a retired tab is still there: name, description and project are settled when a factory is created (ADR-0046)')
+  for (const name of ['Task', 'Steps', 'Models', 'Skills', 'Settings']) await page.getByRole('tab', { name, exact: true }).waitFor({ timeout: 5000 })
+  if ((await page.getByRole('tab', { name: /^(Basics|Project|Design|Context|Setup|Run|Model strategy|Safety and budget|Schedule)$/ }).count()) !== 0) throw new Error('a retired tab is still there: name, description and project are settled when a factory is created (ADR-0046)')
   await page.getByRole('tab', { name: 'Task', exact: true }).click()
   if ((await page.locator('.setup-tab').getByRole('heading', { name: /^Project/ }).count()) !== 0) throw new Error('the setup must not show the project (ADR-0046)')
   await page.getByRole('button', { name: /(Set up|Add steps) with AI/ }).waitFor({ timeout: 5000 })
@@ -189,13 +189,17 @@ try {
   await page.getByRole('heading', { name: 'E2E renamed' }).waitFor({ timeout: 5000 })
   await page.evaluate((f) => window.factory.factories.delete(f.id), second)
   log('names: a duplicate is refused, the header renames, the task tab has no per-run provider')
-  await page.getByRole('button', { name: 'Factory actions' }).click()
-  await page.getByRole('menuitem', { name: /Factory settings/ }).click()
+  // Limits, permissions and schedule are on one visible tab, not behind a menu (ADR-0177), and an old address of theirs still lands there.
+  await page.getByRole('tab', { name: 'Settings', exact: true }).click()
   await page.getByText('Max cost (USD)').first().waitFor({ timeout: 5000 })
-  await page.getByRole('tab', { name: 'Schedule', exact: true }).waitFor({ timeout: 5000 }).catch(() => {})
-  await page.keyboard.press('Escape')
-  log('factory tabs: the setup walks in order, and safety, budget and schedule are in the settings drawer')
+  await page.getByText('Trust commands').first().waitFor({ timeout: 5000 })
+  await page.getByText(/^Schedule/).first().waitFor({ timeout: 5000 })
+  await page.evaluate(() => (location.hash = location.hash.replace(/\/settings.*$/, '/safety')))
+  await page.waitForFunction(() => document.querySelector('[role="tab"][aria-selected="true"]')?.textContent?.startsWith('Settings'), undefined, { timeout: 5000 })
   await page.getByText('Where a run works').first().waitFor({ state: 'detached', timeout: 5000 })
+  await page.getByRole('tab', { name: 'Task', exact: true }).click()
+  await page.getByText('Max cost (USD)').first().waitFor({ state: 'detached', timeout: 5000 })
+  log('factory tabs: limits, permissions and schedule are on the Settings tab')
 
   // 3. Run from the UI.
   const box = page.locator('textarea').first()

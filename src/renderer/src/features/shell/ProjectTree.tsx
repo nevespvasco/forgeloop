@@ -1,19 +1,20 @@
 import { useEffect, useId, useMemo, useState } from 'react'
 import type { Factory, Project } from '@shared/domain'
-import { Button, IconButton } from '@/components/Button'
+import { Button } from '@/components/Button'
 import { Icon } from '@/components/Icon'
 import { ContextMenu } from '@/components/ContextMenu'
 import { Link } from '@/components/Link'
 import { Menu, type MenuItem } from '@/components/Menu'
-import { archiveFactories, archiveFactory, cleanUpRuns as cleanUp, deleteFactories, deleteFactory, duplicateFactory, exportFactory, removeFactories, renameFactory, togglePin } from '@/features/factories/factoryActions'
-import { addProjectFromFolder, archiveProject, deleteProject, newFactoryFromTemplateInProject, newFactoryInProject } from '@/features/projects/projectActions'
+import { archiveFactories, deleteFactories, removeFactories } from '@/features/factories/factoryActions'
+import { useFactoryMenu } from '@/features/factories/useFactoryMenu'
+import { addProjectFromFolder, newFactoryInProject } from '@/features/projects/projectActions'
+import { projectMenuItems } from '@/features/projects/projectMenu'
 import { buildProjectTree, selectRange, toggleSelection, type TreeGroup } from '@/lib/projectTree'
 import { navigate, parseHash, useRoute } from '@/lib/router'
 import { useConfirmState } from '@/state/confirm'
 import { useCatalog } from '@/state/catalog'
 import { useLiveSummaries } from '@/state/runs'
 import { useTree } from '@/state/tree'
-import { useUi } from '@/state/ui'
 import { Collapse } from 'aifactory-ui'
 
 /**
@@ -42,25 +43,12 @@ function pick(factoryId: string, event: { metaKey: boolean; ctrlKey: boolean; sh
 
 function FactoryRow({ factory, running, current, level }: { factory: Factory; running: boolean; current: boolean; level: 1 | 2 }) {
   const route = useRoute()
-  const setCopying = useTree((s) => s.setCopying)
   const picked = useTree((s) => s.selected[factory.id] === true)
   // The right-click menu opens without redrawing the row, so the row follows the selection itself: the menu acts on
   // what is chosen now, not on what was chosen when the row last drew.
   const selected = useTree((s) => s.selected)
   const everyFactory = useCatalog((s) => s.factories.data)
-  const leave = (gone: boolean): void => {
-    if (gone && route.page === 'factory' && route.id === factory.id) navigate({ page: 'factories' })
-  }
-  const items: MenuItem[] = [
-    { id: 'pin', label: factory.pinned ? 'Unpin' : 'Pin to top', icon: 'pin', onSelect: () => void togglePin(factory) },
-    { id: 'rename', label: 'Rename…', icon: 'edit', onSelect: () => void renameFactory(factory) },
-    { id: 'duplicate', label: 'Duplicate', icon: 'copy', onSelect: () => void duplicateFactory(factory.id) },
-    { id: 'copy', label: 'Copy to project…', icon: 'folder', onSelect: () => setCopying(factory.id) },
-    { id: 'export', label: 'Export to file…', icon: 'download', onSelect: () => void exportFactory(factory.id) },
-    { id: 'runs', label: 'Clean up runs…', icon: 'history', onSelect: () => cleanUp({ factoryId: factory.id }) },
-    { id: 'archive', label: 'Archive', icon: 'archive', separated: true, onSelect: () => void archiveFactory(factory, true).then(leave) },
-    { id: 'delete', label: 'Delete…', icon: 'trash', danger: true, separated: true, onSelect: () => void deleteFactory(factory).then(leave) }
-  ]
+  const { items, dialog } = useFactoryMenu(factory)
   // Right-clicking one of several selected factories acts on all of them; anywhere else it acts on the one clicked.
   const afterBulk = (done: string[]): void => {
     useTree.getState().clearSelection()
@@ -96,6 +84,7 @@ function FactoryRow({ factory, running, current, level }: { factory: Factory; ru
       <span className="ptree__actions">
         <Menu iconOnly size="sm" align="end" label={`Actions for ${factory.name}`} items={items} />
       </span>
+      {dialog}
     </li>
     </ContextMenu>
   )
@@ -105,53 +94,9 @@ function ProjectRow({ group, runningIds, activeFactoryId, activeProjectId }: { g
   const project: Project | null = group.project
   const open = useTree((s) => !s.collapsed[group.key])
   const toggle = useTree((s) => s.toggle)
-  const setTemplatesProject = useTree((s) => s.setTemplatesProject)
-  const route = useRoute()
   const listId = useId()
   const name = project?.name ?? 'Needs a project'
   const running = group.factories.some((f) => runningIds.has(f.id))
-
-  const newItems: MenuItem[] = project
-    ? [
-        { id: 'blank', label: 'New factory', icon: 'plus', onSelect: () => void newFactoryInProject(project) },
-        {
-          id: 'template',
-          label: 'From a template…',
-          icon: 'grid',
-          onSelect: () => {
-            setTemplatesProject(project.id)
-            navigate({ page: 'templates' })
-          }
-        }
-      ]
-    : []
-  const items: MenuItem[] = project
-    ? [
-        { id: 'open', label: 'Open project', icon: 'folder', onSelect: () => navigate({ page: 'projects', id: project.id }) },
-        { id: 'runs', label: 'Clean up runs…', icon: 'history', onSelect: () => cleanUp({ projectId: project.id }) },
-        {
-          id: 'archive',
-          label: 'Archive',
-          icon: 'archive',
-          separated: true,
-          onSelect: () =>
-            void archiveProject(project, true).then((done) => {
-              if (done && route.page === 'factory' && group.factories.some((f) => f.id === route.id)) navigate({ page: 'factories' })
-            })
-        },
-        {
-          id: 'delete',
-          label: 'Delete…',
-          icon: 'trash',
-          danger: true,
-          separated: true,
-          onSelect: () =>
-            void deleteProject(project, group.factories.length).then((gone) => {
-              if (gone && ((route.page === 'projects' && route.id === project.id) || (route.page === 'factory' && group.factories.some((f) => f.id === route.id)))) navigate({ page: 'factories' })
-            })
-        }
-      ]
-    : []
 
   return (
     <li className="ptree__group">
@@ -174,8 +119,7 @@ function ProjectRow({ group, runningIds, activeFactoryId, activeProjectId }: { g
         )}
         {project ? (
           <span className="ptree__actions">
-            <Menu iconOnly size="sm" align="end" icon="plus" label={`New factory in ${name}`} items={newItems} />
-            <Menu iconOnly size="sm" align="end" label={`Actions for project ${name}`} items={items} />
+            <Menu iconOnly size="sm" align="end" label={`Actions for project ${name}`} items={projectMenuItems(project)} />
           </span>
         ) : null}
       </div>
@@ -202,7 +146,6 @@ export function ProjectTree() {
   const factories = useCatalog((s) => s.factories)
   const projects = useCatalog((s) => s.projects.data)
   const loadFactories = useCatalog((s) => s.loadFactories)
-  const setNewFactoryOpen = useUi((s) => s.setNewFactoryOpen)
   const setArchivedOpen = useTree((s) => s.setArchivedOpen)
   const tree = useMemo(() => buildProjectTree(projects, factories.data), [projects, factories.data])
   const activeFactoryId = route.page === 'factory' ? route.id : undefined
@@ -241,11 +184,7 @@ export function ProjectTree() {
   return (
     <section className="sidebar__lists" aria-labelledby="sb-projects">
       <div className="sidebar__heading-row">
-        <h2 id="sb-projects" className="sidebar__heading">Projects</h2>
-        <span className="ptree__head-actions">
-          <IconButton icon="folder" size="sm" label="Add a project folder" onClick={() => void addProjectFromFolder()} />
-          <IconButton icon="plus" size="sm" label="New factory" shortcut="mod+n" onClick={() => setNewFactoryOpen(true)} />
-        </span>
+        <h2 id="sb-projects" className="sidebar__heading">Your factories</h2>
       </div>
 
       {factories.state === 'error' && factories.data.length === 0 ? (
@@ -256,7 +195,7 @@ export function ProjectTree() {
         <p className="sidebar__hint" role="status">Loading…</p>
       ) : empty ? (
         <p className="sidebar__hint">
-          Add a project folder, or create a factory. Factories show up inside their project.
+          Factories live inside a project folder. <button type="button" className="link-button" onClick={() => void addProjectFromFolder()}>Add project</button>
         </p>
       ) : (
         <>
@@ -273,9 +212,11 @@ export function ProjectTree() {
         </>
       )}
 
-      <Button variant="ghost" size="sm" icon="archive" className="ptree__archived" onClick={() => setArchivedOpen(true)}>
-        Archived{archived > 0 ? ` (${archived})` : ''}
-      </Button>
+      {archived > 0 ? (
+        <Button variant="ghost" size="sm" icon="archive" className="ptree__archived" onClick={() => setArchivedOpen(true)}>
+          Archived ({archived})
+        </Button>
+      ) : null}
     </section>
   )
 }

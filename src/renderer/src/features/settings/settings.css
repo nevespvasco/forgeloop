@@ -1,5 +1,65 @@
-.settings__tabs {
-  margin-top: 0.75rem;
+/* The sections beside what is open. The column of settings is kept to a width a line can be read at. */
+.settings-layout {
+  display: grid;
+  grid-template-columns: 11rem minmax(0, 1fr);
+  gap: var(--space-6);
+  align-items: start;
+  max-width: 76rem;
+  margin-inline: 0;
+}
+.settings-page {
+  min-width: 0;
+}
+.settings-nav {
+  position: sticky;
+  top: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.settings-nav__link {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-lg);
+  padding: 0 var(--space-3);
+  font-size: var(--text-base);
+  color: var(--text-muted);
+  border-radius: var(--radius);
+}
+.settings-nav__link:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+.settings-nav__link.is-active {
+  color: var(--text);
+  font-weight: 500;
+  background: var(--bg-active);
+}
+.settings-nav__link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.settings-nav__link > svg {
+  flex: none;
+  color: var(--text-faint);
+}
+.settings-nav__count {
+  margin-left: auto;
+  font-size: var(--text-xs);
+  color: var(--warning);
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 62rem) {
+  .settings-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-4);
+  }
+  .settings-nav {
+    position: static;
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
 }
 .providers {
   display: grid;

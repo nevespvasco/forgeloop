@@ -92,7 +92,7 @@ export function SchedulePanel({ draft }: { draft: FactoryDraft }) {
 
           {settings && !settings.schedulerEnabled ? (
             <Callout tone="warning" role="status" icon={<Icon name="alert" size={16} />}>
-                Scheduled runs are switched off for the whole app. <Link to={{ page: 'settings', section: 'general' }}>Turn them on in Settings</Link>.
+                Scheduled runs are switched off for the whole app. <Link to={{ page: 'settings', section: 'runs' }}>Turn them on in Settings</Link>.
               
 </Callout>
           ) : null}

@@ -215,7 +215,7 @@ function SecretSection({ provider, requiresKey, onRequiresKeyChange }: { provide
       >
         API key
       </SectionHeading>
-      <Switch checked={requiresKey} onChange={onRequiresKeyChange} label="This provider needs an API key" description="Turn off for local servers such as Ollama." showDescription />
+      <Switch checked={requiresKey} onChange={onRequiresKeyChange} label="This provider needs an API key" description="Turn off for local servers such as Ollama." />
       {keyless ? (
         <p className="provider-section__note">
           No key needed, so there is nothing to store. <Button size="sm" variant="ghost" onClick={() => setAddAnyway(true)}>Add a key anyway</Button>
@@ -514,7 +514,7 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
             ) : null}
             {isNew && !isCli ? (
               <section className="provider-section" aria-label="API key">
-                <Switch checked={draft.requiresKey} onChange={(requiresKey) => set({ requiresKey })} label="This provider needs an API key" description="Turn off for local servers such as Ollama." showDescription />
+                <Switch checked={draft.requiresKey} onChange={(requiresKey) => set({ requiresKey })} label="This provider needs an API key" description="Turn off for local servers such as Ollama." />
               </section>
             ) : null}
 

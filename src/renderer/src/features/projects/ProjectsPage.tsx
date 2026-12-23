@@ -45,7 +45,7 @@ export function ProjectsPage({ id, tab }: { id?: string; tab?: ProjectTab }) {
   }
 
   if (id) {
-    if (selected) return <ProjectWorkspace key={selected.id} project={selected} tab={tab && PROJECT_TABS.includes(tab) ? tab : 'overview'} />
+    if (selected) return <ProjectWorkspace key={selected.id} project={selected} tab={tab && PROJECT_TABS.includes(tab) ? tab : 'factories'} />
     if (slice.state === 'ready') return <MissingProject />
     if (slice.state === 'error') {
       return (

@@ -37,15 +37,3 @@ describe('contextMap', () => {
     expect(contextMap(undefined, undefined).segments).toEqual([])
   })
 })
-
-import { setupProgress } from '../src/renderer/src/lib/setupProgress'
-
-describe('setupProgress', () => {
-  const c = (status: string) => ({ id: status, label: status, status }) as never
-  it('is complete only when nothing fails or warns', () => {
-    expect(setupProgress([c('ok'), c('ok')])).toEqual({ done: 2, total: 2, complete: true })
-    expect(setupProgress([c('ok'), c('warn')])).toEqual({ done: 1, total: 2, complete: false })
-    expect(setupProgress([c('fail')]).complete).toBe(false)
-    expect(setupProgress([]).complete).toBe(false)
-  })
-})

@@ -40,12 +40,14 @@ export function AllowanceDock() {
   const summary = dockSummary(rows)
   if (rows.length === 0) return null
 
-  const attention = summary.over > 0 ? { level: 'over', text: `${summary.over} used up` } : summary.close > 0 ? { level: 'warn', text: `${summary.close} close` } : { level: 'ok', text: 'All clear' }
+  // Closed, the line still says the one figure that matters: how many are used up or close, or the tightest limit.
+  const tightest = rows.find((row) => row.ratio !== undefined)
+  const attention = summary.over > 0 ? { level: 'over', text: `${summary.over} used up` } : summary.close > 0 ? { level: 'warn', text: `${summary.close} close` } : { level: 'ok', text: tightest?.ratio !== undefined ? `${Math.round(tightest.ratio * 100)}% used` : 'No limits' }
   return (
     <>
-      <section className={`dock${minimized ? ' dock--minimized' : ''}`} aria-label="Provider allowance">
-        <button type="button" className="dock__header" aria-expanded={!minimized} aria-controls="dock-body" aria-label={minimized ? 'Show provider allowance' : 'Minimize provider allowance'} onClick={toggle}>
-          <span className="dock__title">Allowance</span>
+      <section className={`dock${minimized ? ' dock--minimized' : ''}`} aria-label="Usage limits">
+        <button type="button" className="dock__header" aria-expanded={!minimized} aria-controls="dock-body" onClick={toggle}>
+          <span className="dock__title">Usage limits</span>
           <span className={`dock__chip dock__chip--${attention.level}`} role="status">
             {attention.text}
           </span>
@@ -58,7 +60,7 @@ export function AllowanceDock() {
                 <button type="button" className={`dock__row dock__row--${row.level}`} title={row.detail} onClick={() => navigate({ page: 'settings', section: 'providers' })}>
                   <span className="dock__name">{row.name}</span>
                   <span className="dock__text">{row.text}</span>
-                  <MeterBar label={`${row.name}: ${row.text}`} ratio={row.ratio} level={row.level} />
+                  {row.ratio !== undefined ? <MeterBar label={`${row.name}: ${row.text}`} ratio={row.ratio} level={row.level} /> : null}
                 </button>
               </li>
             ))}

@@ -307,9 +307,19 @@
   font-weight: 600;
   line-height: 1.125rem;
   text-align: center;
+  color: var(--text-muted);
+  background: var(--bg-active);
+  border-radius: 999px;
+}
+/* The accent is only for a count that asks something of the person (ADR-0177). */
+.tabs__badge--attention {
   color: var(--accent-contrast);
   background: var(--accent);
-  border-radius: 999px;
+}
+
+/* The kit's select draws its own edge; without this the browser adds a second one. */
+:where(select) {
+  border: 0;
 }
 
 /* ---------- Badges & status ---------- */
@@ -460,8 +470,10 @@
   color: var(--text);
 }
 .field__hint {
-  font-size: var(--text-xs);
-  color: var(--text-faint);
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  color: var(--text-muted);
 }
 .field__hint--warning {
   color: var(--warning);
@@ -521,8 +533,97 @@ textarea.input--mono,
   font-weight: 500;
 }
 .switch-row__description {
-  font-size: var(--text-xs);
+  max-width: 40rem;
+  font-size: var(--text-sm);
+  line-height: 1.45;
   color: var(--text-muted);
+}
+
+/* ---------- Settings: a heading above one card, the pattern of every settings screen (components/SettingsList.tsx) ---------- */
+.settings-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  scroll-margin-top: var(--space-4);
+}
+.settings-block + .settings-block {
+  margin-top: var(--space-4);
+}
+.settings-block__head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.settings-block__text {
+  min-width: 0;
+}
+.settings-block__title {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+.settings-block__description {
+  max-width: 44rem;
+  margin: 2px 0 0;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+.settings-block__action {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+}
+.settings-block__card {
+  gap: var(--space-4);
+}
+
+/* ---------- More options: rarely changed settings behind one line that is always there (components/MoreOptions.tsx) ---------- */
+.more-options {
+  min-width: 0;
+  border-top: 1px solid var(--border);
+}
+.more-options__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--control-lg);
+  padding: var(--space-2) 0;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  text-align: left;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.more-options__head:hover {
+  color: var(--text);
+}
+.more-options__head:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.more-options__chevron {
+  flex: none;
+  transition: transform var(--dur) var(--ease);
+}
+.more-options--open .more-options__chevron {
+  transform: rotate(90deg);
+}
+.more-options__label {
+  flex: none;
+  font-weight: 500;
+}
+.more-options__note {
+  min-width: 0;
+  color: var(--text-faint);
+}
+.more-options__note--issue {
+  color: var(--warning);
+}
+.more-options__body {
+  padding: var(--space-2) 0 var(--space-3);
 }
 
 /* ---------- Cards ---------- */

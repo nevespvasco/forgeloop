@@ -84,7 +84,6 @@ export function CompareDialog({ run, open, onClose, onStarted }: { run: Run; ope
           onChange={setAcceptDirty}
           label="Compare anyway"
           description="The project had changes that were not committed when this run started. The comparison starts from the commit alone, so it will not see exactly the same code."
-          showDescription
         />
       ) : null}
       {error ? <Callout tone="danger" role="alert" title="The comparison did not start">{error}</Callout> : null}

@@ -54,7 +54,7 @@ function ItemTable({ items, selectedKey, onSelect }: { items: readonly WorkItem[
 }
 
 /** Everything you could start a factory from: assigned issues, review requests, your pull requests, the Notion board. */
-export function InboxTab() {
+export function WorkList() {
   const split = useSplitter('inbox', { initial: listWidth(440), min: 352, max: 900 })
   const statuses = useIntegrations((s) => s.statuses)
   const statusState = useIntegrations((s) => s.state)
@@ -104,11 +104,11 @@ export function InboxTab() {
       <div className="work__fill">
         <EmptyState
           icon="inbox"
-          title={anyEnabled ? 'Add a token to see your work' : 'Connect GitHub, Notion or Linear'}
+          title={anyEnabled ? 'Finish connecting' : 'Connect a tool to see your work'}
           description={
             anyEnabled
-              ? 'An integration is turned on but has no token yet. Add one and your assigned issues, review requests and pull requests show up here.'
-              : 'Turn on GitHub, Notion or Linear in Settings and your assigned issues, review requests, pull requests and task board appear here. Nothing is sent anywhere until you do.'
+              ? 'An integration is on but still needs its token or folder.'
+              : 'Issues, review requests, pull requests and notes assigned to you show up here from GitHub, Linear, Notion or Obsidian.'
           }
         >
           <Button variant="primary" icon="sliders" onClick={() => navigate({ page: 'settings', section: 'integrations' })}>Open integrations</Button>
@@ -130,7 +130,7 @@ export function InboxTab() {
             aria-label="Filter work items, or paste a GitHub, Linear or Notion link to open it"
             aria-invalid={looksLikeLink && !linkRef ? true : undefined}
             aria-describedby={looksLikeLink ? 'work-link-hint' : undefined}
-            placeholder="Filter, or paste a link"
+            placeholder="Search, or paste a link"
             value={text}
             onValueChange={setText}
             hint={<Kbd shortcut="/" />}
@@ -186,8 +186,8 @@ export function InboxTab() {
             <EmptyState
               compact
               icon="inbox"
-              title={filtered ? 'Nothing matches' : 'Nothing assigned to you'}
-              description={filtered ? 'Try another word, or show every source.' : 'Issues assigned to you, review requests, your pull requests and your Notion board show up here. You can still paste a link in the filter.'}
+              title={filtered ? 'Nothing matches' : 'Nothing is assigned to you'}
+              description={filtered ? 'Try another word or source.' : 'You can still paste a link in the search field to open an item.'}
             >
               {filtered ? <Button onClick={() => { setText(''); setSource('all') }}>Clear filters</Button> : null}
             </EmptyState>
@@ -209,7 +209,7 @@ export function InboxTab() {
         {selected ? (
           <WorkDetail key={workItemKey(selected)} itemRef={selected} onBack={() => setSelected(null)} />
         ) : (
-          <EmptyState icon="inbox" title="Select an item" description="Pick an issue, pull request or page to read it and start a factory on it. Use j and k to move, Enter to open." />
+          <EmptyState icon="inbox" title="Select an item" description="Read it here, then run a factory on it." />
         )}
       </section>
     </div>

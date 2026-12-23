@@ -5,7 +5,7 @@ import { Badge, StatusIcon } from '@/components/Badge'
 import { Button } from '@/components/Button'
 import { CostLabel } from '@/components/CostLabel'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
-import { Select } from '@/components/Fields'
+import { Segmented, Select } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { Link } from '@/components/Link'
 import { PageHeader } from '@/components/PageHeader'
@@ -31,6 +31,7 @@ import { DataTable, SearchField } from 'aifactory-ui'
 import { listWidth, useSplitter } from '@/components/Splitter'
 import { useBusy } from '@/lib/useBusy'
 import { CompareRunsDialog } from './CompareRunsDialog'
+import { RunBoard } from './RunBoard'
 import { SavedViewsMenu } from './SavedViewsMenu'
 import { useRunSearch } from './useRunSearch'
 import './history.css'
@@ -124,8 +125,30 @@ function RunDetail({ runId, step, archived, onDeleted, onArchived }: { runId: st
   )
 }
 
-export function HistoryPage({ runId, step }: { runId?: string; step?: string }) {
+/** Every run, as a list to search and tidy, or as a board by state (ADR-0177). */
+export function HistoryPage({ runId, step, board }: { runId?: string; step?: string; board?: boolean }) {
   useDocumentTitle('History · Forgeloop')
+  if (!board) return <RunHistory runId={runId} step={step} />
+  return (
+    <div className="page page--fill history">
+      <PageHeader title="History" actions={<ViewSwitch board />} />
+      <RunBoard />
+    </div>
+  )
+}
+
+function ViewSwitch({ board }: { board: boolean }) {
+  return (
+    <Segmented
+      label="Show runs as"
+      value={board ? 'board' : 'list'}
+      options={[{ value: 'list', label: 'List' }, { value: 'board', label: 'Board' }]}
+      onChange={(next) => navigate(next === 'board' ? { page: 'history', board: true } : { page: 'history' })}
+    />
+  )
+}
+
+function RunHistory({ runId, step }: { runId?: string; step?: string }) {
   const split = useSplitter('history', { initial: listWidth(420), min: 304, max: 900 })
   const [comparing, setComparing] = useState<readonly [string, string] | undefined>(undefined)
   const factories = useCatalog((s) => s.factories.data)
@@ -234,7 +257,7 @@ export function HistoryPage({ runId, step }: { runId?: string; step?: string }) 
 
   return (
     <div className={`page page--fill history${runId ? ' history--detail' : ''}`}>
-      <PageHeader title="History" subtitle="Every run, with its prompts, output and audit trail." />
+      <PageHeader title="History" actions={<ViewSwitch board={false} />} />
       <CompareRunsDialog ids={comparing} onClose={() => setComparing(undefined)} />
       <div className="history__layout" style={split.style}>
         <section className="history__list" aria-label="Runs">

@@ -41,9 +41,9 @@ const NO_VAULTS: readonly { id: string; name: string }[] = []
 const same = (a: Project, b: Project): boolean => JSON.stringify(a) === JSON.stringify(b)
 
 const TABS: readonly TabItem<ProjectTab>[] = [
-  { id: 'overview', label: 'Overview' },
+  { id: 'factories', label: 'Factories' },
   { id: 'files', label: 'Files' },
-  { id: 'workspace', label: 'Where it runs' },
+  { id: 'settings', label: 'Settings' },
   { id: 'git', label: 'Git' }
 ]
 
@@ -157,7 +157,7 @@ export function ProjectWorkspace({ project, tab }: { project: Project; tab: Proj
             {(app) => (
               <>
                 <RunAppButton app={app} />
-                <Button size="sm" icon="plus" onClick={() => void newFactoryInProject(project)}>New factory here</Button>
+                <Button size="sm" icon="plus" onClick={() => void newFactoryInProject(project)}>New factory</Button>
                 <Button size="sm" variant="ghost" disabled={!dirty || saving} onClick={() => setDraft(project)}>Revert</Button>
                 <Button size="sm" variant="primary" disabled={!dirty} loading={saving} onClick={() => void save()}>Save project</Button>
                 <Menu
@@ -182,41 +182,8 @@ export function ProjectWorkspace({ project, tab }: { project: Project; tab: Proj
       <div className="workspace__panel" {...tabPanelProps('project', tab)}>
         <div className="tab-scroll" key={tab}>
           <div className="setup-tab">
-            {tab === 'overview' ? (
+            {tab === 'factories' ? (
               <>
-                <Card as="section"  aria-label="Project">
-                  <CardHeader title="Project" />
-                  <Field label="Name">
-                    {(id) => <TextInput id={id}  value={draft.name} maxLength={80} onChange={(e) => set({ name: e.target.value })} />}
-                  </Field>
-                  <ProjectFolderPicker value={draft.path} onChange={(path) => path && set({ path })} manage={false} />
-                  <p className="field__hint">Factories in this project work in this folder. Changing it moves all of them.</p>
-                  {vaults.length > 0 || draft.obsidianVaultId ? (
-                    <Field label="Obsidian vault" hint="The vault this project reads notes from and saves results to. Set up vaults in Settings → Integrations.">
-                      {(id) => (
-                        <Select id={id} value={draft.obsidianVaultId ?? ''} onChange={(e) => set({ obsidianVaultId: e.target.value === '' ? undefined : e.target.value })}>
-                          <option value="">None</option>
-                          {draft.obsidianVaultId && !vaults.some((v) => v.id === draft.obsidianVaultId) ? <option value={draft.obsidianVaultId}>{draft.obsidianVaultId} (removed)</option> : null}
-                          {vaults.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
-                        </Select>
-                      )}
-                    </Field>
-                  ) : null}
-                  {draft.obsidianVaultId ? (
-                    <>
-                      <PatternList
-                        label="Notes the model may read"
-                        patterns={draft.obsidianContext?.include ?? []}
-                        placeholder="Reference/Style guide.md, Projects/**/*.md"
-                        multi
-                        emptyHint="None: {{vault}} stays empty. Add notes, folders or simple patterns, relative to the vault."
-                        onChange={(include) => set({ obsidianContext: { maxBytes: draft.obsidianContext?.maxBytes ?? 60_000, include } })}
-                      />
-                      <p className="field__hint">Used where a prompt says {'{{vault}}'}. Read-only: hidden folders such as .obsidian and credential files are never included.</p>
-                    </>
-                  ) : null}
-                </Card>
-
                 {suggested.length > 0 ? (
                   <Card as="section"  aria-label="Start from a template">
                     <CardHeader title="Start from a template" />
@@ -236,7 +203,7 @@ export function ProjectWorkspace({ project, tab }: { project: Project; tab: Proj
                 <Card as="section"  aria-label="Factories in this project">
                   <CardHeader title="Factories in this project" />
                   {using.length === 0 ? (
-                    <p className="muted">None yet. Use <strong>New factory here</strong>.</p>
+                    <p className="muted">None yet. Use <strong>New factory</strong>.</p>
                   ) : (
                     <FilterList
                       items={using}
@@ -254,8 +221,6 @@ export function ProjectWorkspace({ project, tab }: { project: Project; tab: Proj
                     />
                   )}
                 </Card>
-
-                <TemplateLinks project={draft} onChange={(templateIds) => set({ templateIds })} />
               </>
             ) : null}
 
@@ -297,11 +262,48 @@ export function ProjectWorkspace({ project, tab }: { project: Project; tab: Proj
               </>
             ) : null}
 
-            {tab === 'workspace' ? (
-              <Card as="section" aria-label="Where a run works">
-                <CardHeader title="Where a run works" />
-                <WorkspaceFields value={workspace} onChange={setWorkspace} projectPath={draft.path} factoryName={project.name} />
-              </Card>
+            {tab === 'settings' ? (
+              <>
+                <Card as="section"  aria-label="Project">
+                  <CardHeader title="Project" />
+                  <Field label="Name">
+                    {(id) => <TextInput id={id}  value={draft.name} maxLength={80} onChange={(e) => set({ name: e.target.value })} />}
+                  </Field>
+                  <ProjectFolderPicker value={draft.path} onChange={(path) => path && set({ path })} manage={false} />
+                  <p className="field__hint">Factories in this project work in this folder. Changing it moves all of them.</p>
+                  {vaults.length > 0 || draft.obsidianVaultId ? (
+                    <Field label="Obsidian vault" hint="The vault this project reads notes from and saves results to. Set up vaults in Settings → Integrations.">
+                      {(id) => (
+                        <Select id={id} value={draft.obsidianVaultId ?? ''} onChange={(e) => set({ obsidianVaultId: e.target.value === '' ? undefined : e.target.value })}>
+                          <option value="">None</option>
+                          {draft.obsidianVaultId && !vaults.some((v) => v.id === draft.obsidianVaultId) ? <option value={draft.obsidianVaultId}>{draft.obsidianVaultId} (removed)</option> : null}
+                          {vaults.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+                        </Select>
+                      )}
+                    </Field>
+                  ) : null}
+                  {draft.obsidianVaultId ? (
+                    <>
+                      <PatternList
+                        label="Notes the model may read"
+                        patterns={draft.obsidianContext?.include ?? []}
+                        placeholder="Reference/Style guide.md, Projects/**/*.md"
+                        multi
+                        emptyHint="None: {{vault}} stays empty. Add notes, folders or simple patterns, relative to the vault."
+                        onChange={(include) => set({ obsidianContext: { maxBytes: draft.obsidianContext?.maxBytes ?? 60_000, include } })}
+                      />
+                      <p className="field__hint">Used where a prompt says {'{{vault}}'}. Read-only: hidden folders such as .obsidian and credential files are never included.</p>
+                    </>
+                  ) : null}
+                </Card>
+
+                <Card as="section" aria-label="Where a run works">
+                  <CardHeader title="Where a run works" />
+                  <WorkspaceFields value={workspace} onChange={setWorkspace} projectPath={draft.path} factoryName={project.name} />
+                </Card>
+
+                <TemplateLinks project={draft} onChange={(templateIds) => set({ templateIds })} />
+              </>
             ) : null}
 
             {tab === 'git' ? <GitPanel projectPath={draft.path} revision={revision} onChanged={refresh} /> : null}

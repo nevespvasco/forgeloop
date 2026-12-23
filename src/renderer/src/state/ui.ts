@@ -7,9 +7,9 @@ const ALLOWANCE = 'allowance'
 
 function readAllowanceMinimized(): boolean {
   try {
-    return readPref(window.localStorage, ALLOWANCE) === 'minimized'
+    return readPref(window.localStorage, ALLOWANCE) !== 'expanded'
   } catch {
-    return false
+    return true
   }
 }
 
@@ -47,7 +47,7 @@ interface UiState {
   /** The user's explicit choice, remembered across sessions. Undefined until they toggle the sidebar. */
   sidebarPreference: SidebarPreference | undefined
   narrowWindow: boolean
-  /** The allowance card in the sidebar shows only its header line. Remembered across sessions. */
+  /** The usage limits in the sidebar are one line until they are opened. Remembered across sessions. */
   allowanceMinimized: boolean
   paletteOpen: boolean
   paletteMode: PaletteMode

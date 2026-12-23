@@ -12,6 +12,7 @@ import { navigate } from '@/lib/router'
 import { prefKey, readPref } from '@/lib/storageKeys'
 import { useCatalog } from '@/state/catalog'
 import { openRun, useLiveSummaries, useRuns } from '@/state/runs'
+import './board.css'
 import { AgentInboxBoard, type AgentInboxBoardProps } from 'aifactory-ui'
 import { boardTabs, columnOfRun, INBOX_COLUMNS, toBoardTask } from '@/kit/board'
 import { useNow } from '@/lib/clock'
@@ -53,7 +54,7 @@ function writeProjectPref(projectId: string): void {
 }
 
 /** What is waiting for you, running, failed and recently done, across every factory or within one project. */
-export function BoardTab() {
+export function RunBoard() {
   const finished = useRuns((s) => s.finishedTick)
   const started = useRuns((s) => s.startedTick)
   const live = useLiveSummaries()
@@ -142,8 +143,8 @@ export function BoardTab() {
     }
     return (
       <div className="work__fill">
-        <EmptyState icon="layers" title="No runs yet" description="Runs you start show up here by state, so what needs your approval is always one click away.">
-          <Button variant="primary" icon="inbox" onClick={() => navigate({ page: 'work', tab: 'inbox' })}>Go to the inbox</Button>
+        <EmptyState icon="layers" title="No runs yet" description="Run a factory and its runs show up here by state.">
+          <Button variant="primary" onClick={() => navigate({ page: 'factories' })}>Go to factories</Button>
         </EmptyState>
       </div>
     )

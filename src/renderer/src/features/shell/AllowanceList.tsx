@@ -84,7 +84,7 @@ export function AllowanceList({ open, onClose, rows }: { open: boolean; onClose(
   }
 
   return (
-    <Modal open={open} onClose={onClose} title="Provider allowance" description={`${rows.length.toLocaleString()} providers, the closest to their limit first.`} size="lg">
+    <Modal open={open} onClose={onClose} title="Usage limits" description={`${rows.length.toLocaleString()} providers, the closest to their limit first.`} size="lg">
       <div className="allowance-list">
         <div className="allowance-list__toolbar">
           <SearchField value={query} onValueChange={setQuery} placeholder="Search providers" aria-label="Search providers" data-autofocus />
@@ -114,7 +114,7 @@ export function AllowanceList({ open, onClose, rows }: { open: boolean; onClose(
                       <button type="button" className={`allowance-row allowance-row--${row.level}`} tabIndex={index === active ? 0 : -1} data-active={index === active} title={row.detail} onClick={choose} onFocus={() => setActive(index)}>
                         <span className="allowance-row__name">{row.name}</span>
                         <span className="allowance-row__text">{row.text}</span>
-                        <MeterBar label={`${row.name}: ${row.text}`} ratio={row.ratio} level={row.level} />
+                        {row.ratio !== undefined ? <MeterBar label={`${row.name}: ${row.text}`} ratio={row.ratio} level={row.level} /> : null}
                       </button>
                     </div>
                   )

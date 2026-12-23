@@ -5,6 +5,10 @@
   height: 100%;
   background: var(--bg);
 }
+.app {
+  /* Room for a factory's name and its menu on every row. */
+  --sidebar-width: 14rem;
+}
 .app--collapsed {
   grid-template-columns: var(--sidebar-width-collapsed) minmax(0, 1fr);
 }
@@ -84,11 +88,20 @@
   text-align: left;
   transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease);
 }
-.sidebar > .tooltip-host {
+/* The two ways in: make a factory, or find one. */
+.sidebar__start {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.sidebar__start > .tooltip-host {
   display: flex;
 }
-.sidebar > .tooltip-host > .sidebar__search {
+.sidebar__start .sidebar__search {
   flex: 1;
+}
+.sidebar__new {
+  width: 100%;
 }
 .sidebar__search:hover {
   border-color: var(--border-strong);
@@ -168,12 +181,6 @@
   letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
   color: var(--text-faint);
-}
-.sidebar__heading-row .btn {
-  opacity: 0.8;
-}
-.sidebar__heading-row .btn:hover {
-  opacity: 1;
 }
 .sidebar__link--factory {
   height: 1.75rem;
@@ -436,6 +443,31 @@
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+/* Only while a setup check fails: what stops factories from running, one press away. */
+.sidebar__setup {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--control);
+  padding: 0 var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--warning);
+  text-align: left;
+  background: var(--warning-soft);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.sidebar__setup:hover {
+  color: var(--text);
+}
+.sidebar__setup:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.sidebar__setup-count {
+  font-variant-numeric: tabular-nums;
+}
 .sidebar--collapsed .sidebar__update {
   width: var(--control);
   flex: none;
@@ -448,7 +480,20 @@
 }
 .sidebar--collapsed .sidebar__top {
   flex-direction: column;
+  height: auto;
   padding: 0;
+}
+.sidebar--collapsed .sidebar__start {
+  align-items: center;
+}
+.sidebar--collapsed .sidebar__setup {
+  width: var(--control);
+  flex: none;
+  justify-content: center;
+  padding: 0;
+}
+.sidebar--collapsed .sidebar__setup-count {
+  display: none;
 }
 .sidebar--collapsed .sidebar__brand {
   display: none;
@@ -471,7 +516,8 @@
 .sidebar--collapsed .sidebar__footer {
   width: 100%;
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
 }
 
 /* ---------- Page scaffolding ---------- */
@@ -591,6 +637,9 @@
   .page-header {
     padding-inline: var(--space-5);
   }
+  .page-header__row {
+    flex-wrap: wrap;
+  }
   .shortcuts {
     grid-template-columns: 1fr;
   }
@@ -679,21 +728,19 @@
 .ptree__name--plain {
   color: var(--text-muted);
 }
-/* Row actions appear on hover or keyboard focus, and stay while a menu is open. */
+/* Row actions are always there (ADR-0177); they only get brighter with the row. */
 .ptree__actions {
   display: flex;
   flex: none;
-  opacity: 0;
-  transition: opacity var(--dur) var(--ease);
 }
-.ptree__project:hover .ptree__actions,
-.ptree__item:hover .ptree__actions,
-.ptree__actions:focus-within,
-.ptree__actions:has([aria-expanded='true']) {
-  opacity: 1;
+.ptree__actions .btn {
+  color: var(--text-faint);
 }
-.ptree__head-actions {
-  display: flex;
+.ptree__project:hover .ptree__actions .btn,
+.ptree__item:hover .ptree__actions .btn,
+.ptree__actions .btn:focus-visible,
+.ptree__actions [aria-expanded='true'] {
+  color: var(--text);
 }
 .ptree__empty {
   list-style: none;
@@ -742,28 +789,6 @@
   outline: none;
 }
 
-
-/* ---------- Setup ring on the Settings link ---------- */
-.setup-ring {
-  display: inline-flex;
-  margin-left: auto;
-}
-.setup-ring svg {
-  transform: rotate(-90deg);
-}
-.setup-ring__track,
-.setup-ring__fill {
-  fill: none;
-  stroke-width: 2;
-}
-.setup-ring__track {
-  stroke: var(--border-strong);
-}
-.setup-ring__fill {
-  stroke: var(--text-muted);
-  stroke-linecap: round;
-  transition: stroke-dashoffset var(--dur-slower) var(--ease-out);
-}
 
 /* The switch to the other app (sibling.css) keeps the size of one control in the rail: there is no room to widen, and its tooltip names it. */
 .sidebar--collapsed .sibling {

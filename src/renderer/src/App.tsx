@@ -20,6 +20,7 @@ import { ProjectsPage } from '@/features/projects/ProjectsPage'
 import { TemplateEditorPage } from '@/features/templates/TemplateEditorPage'
 import { TemplatesPage } from '@/features/templates/TemplatesPage'
 import { UsagePage } from '@/features/usage/UsagePage'
+import { NeedsYouPage } from '@/features/needs/NeedsYouPage'
 import { WorkPage } from '@/features/work/WorkPage'
 import { playPageEnter } from '@/lib/pageEnter'
 import { useRoute, type Route } from '@/lib/router'
@@ -38,11 +39,13 @@ function Page({ route }: { route: Route }) {
     case 'factories':
       return <FactoriesPage />
     case 'work':
-      return <WorkPage tab={route.tab} />
+      return <WorkPage />
+    case 'needs-you':
+      return <NeedsYouPage />
     case 'factory':
-      return <FactoryWorkspace key={route.id} id={route.id} tab={route.tab} runId={route.runId} />
+      return <FactoryWorkspace key={route.id} id={route.id} tab={route.tab} runId={route.runId} part={route.part} />
     case 'history':
-      return <HistoryPage runId={route.runId} step={route.step} />
+      return <HistoryPage runId={route.runId} step={route.step} board={route.board} />
     case 'projects':
       return <ProjectsPage id={route.id} tab={route.tab} />
     case 'templates':

@@ -47,7 +47,7 @@ export function shortcutMayStartRun(context: RunShortcutContext): boolean {
 
 /** Two-key sequences ("g" then a letter) that jump to a page. The second key must follow within this many milliseconds. */
 export const SEQUENCE_WINDOW_MS = 900
-export const GO_SEQUENCES: Readonly<Record<string, string>> = { d: 'decisions', w: 'work', f: 'factories', h: 'history', p: 'projects', u: 'usage', s: 'settings' }
+export const GO_SEQUENCES: Readonly<Record<string, string>> = { d: 'needs-you', w: 'work', f: 'factories', h: 'history', p: 'projects', u: 'usage', s: 'settings' }
 
 /** What a key means after a possible "g": the page it jumps to, `'start'` when it begins a sequence, or `undefined`. */
 export function sequenceStep(previous: { key: string; at: number } | undefined, key: string, now: number): string | undefined {

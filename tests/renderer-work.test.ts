@@ -245,7 +245,7 @@ describe('publish choices for Obsidian', () => {
 
 describe('routes, events and lint for the new pages', () => {
   it('round-trips the work page and the integrations section', () => {
-    const routes: Route[] = [{ page: 'work' }, { page: 'work', tab: 'inbox' }, { page: 'work', tab: 'board' }, { page: 'settings', section: 'integrations' }]
+    const routes: Route[] = [{ page: 'work' }, { page: 'settings', section: 'integrations' }]
     for (const route of routes) expect(parseHash(`#${routePath(route)}`)).toEqual(route)
     expect(parseHash('#/work/nope')).toEqual({ page: 'work' })
   })

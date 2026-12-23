@@ -8,7 +8,7 @@ const names = Object.keys(ICONS) as IconName[]
 
 describe('icons (ADR-0086)', () => {
   it('keeps the whole set the screens use', () => {
-    expect(names).toHaveLength(70)
+    expect(names).toHaveLength(71)
   })
 
   it('draws every name as an svg, decorative unless labelled', () => {

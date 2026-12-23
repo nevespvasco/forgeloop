@@ -11,8 +11,8 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { keys: 'mod+k', label: 'Command palette' },
       { keys: 'mod+n', label: 'New factory' },
       { keys: 'mod+,', label: 'Open settings' },
-      { keys: 'mod+b', label: 'Toggle sidebar' },
-      { keys: '?', label: 'Show this cheat sheet' },
+      { keys: 'mod+b', label: 'Show or hide the sidebar' },
+      { keys: '?', label: 'Show the keyboard shortcuts' },
       { keys: 'Escape', label: 'Close dialog, palette or cancel editing' }
     ]
   },
@@ -54,10 +54,8 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
   {
     title: 'Needs you',
     items: [
-      { keys: 'j', label: 'Next waiting item' },
-      { keys: 'k', label: 'Previous waiting item' },
-      { keys: 'Enter', label: 'Open or close the row to answer it' },
-      { keys: 'mod+Enter', label: 'Approve what the open row shows' }
+      { keys: 'Enter', label: 'Open or close the item' },
+      { keys: 'mod+Enter', label: 'Approve what the open item shows' }
     ]
   },
   {

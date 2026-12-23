@@ -97,7 +97,6 @@ export function ScannerSettings({ settings }: { settings: SkillScannerSettings }
             onChange={(on) => void setCloud(on)}
             label="Also use the Cisco AI Defense cloud analyzer"
             description="Sends the skill’s text to Cisco when you press Deep scan. Needs an API key."
-            showDescription
           />
           {settings.cloud ? (
             <Field label="AI Defense API key" hint={status.data?.hasToken ? 'A key is stored in your keychain. Paste a new one to replace it.' : 'Paste your key. It is encrypted with your keychain and never shown again.'}>

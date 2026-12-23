@@ -50,7 +50,7 @@ export function DefaultIgnores({ disabled, onChange }: Props) {
       ) : null}
       <p className="field__hint">
         Click an entry to let it into this factory's context.{' '}
-        <button type="button" className="link-button" onClick={() => navigate({ page: 'settings', section: 'context' })}>Edit the defaults in Settings</button>
+        <button type="button" className="link-button" onClick={() => navigate({ page: 'settings', section: 'runs' })}>Edit the defaults in Settings</button>
       </p>
       {exposed.length > 0 ? (
         <Callout tone="warning" role="status" icon={<Icon name="alert" size={16} />}>

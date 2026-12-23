@@ -1,13 +1,3 @@
-.work__tabs {
-  margin-top: var(--space-4);
-}
-.work__panel {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  outline: none;
-}
 .work__fill {
   width: 100%;
   max-width: var(--content-width);
@@ -317,38 +307,6 @@
   border-radius: var(--radius);
 }
 
-/* Board */
-.board__toolbar {
-  width: 100%;
-  max-width: var(--content-width);
-  margin: var(--space-5) auto 0;
-  padding: 0 var(--space-6);
-}
-.board__toolbar + .board,
-.board__toolbar + .work__fill {
-  margin-top: 0;
-}
-.board {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
-  gap: var(--space-5);
-  align-items: start;
-  flex: 1;
-  min-height: 0;
-  width: 100%;
-  max-width: var(--content-width);
-  margin: var(--space-5) auto 0;
-  padding: 0 var(--space-6) var(--space-4);
-  overflow: auto;
-}
-.board__empty,
-.board__more {
-  margin: 0;
-  padding: var(--space-1) 0;
-  font-size: var(--text-sm);
-  color: var(--text-faint);
-}
-
 @media (max-width: 62rem) {
   .work__layout > .splitter {
     display: none;
@@ -366,9 +324,7 @@
   .work-detail__bar {
     display: block;
   }
-  .work__fill,
-  .board,
-  .board__toolbar {
+  .work__fill {
     padding-inline: var(--space-5);
   }
   .work-run__fields {
@@ -411,21 +367,6 @@
   min-width: 0;
 }
 
-/* ---------- Decisions: one list of everything waiting on you ---------- */
-.board__inbox {
-  width: 100%;
-  max-width: none;
-}
-/* The kit's board is drawn for a page with a reset; here lists carry no markers or margins of their own. */
-.board__inbox ul,
-.board__inbox ol {
-  list-style: none;
-  margin: 0;
-}
-.board__inbox h2,
-.board__inbox p {
-  margin: 0;
-}
 .work__table {
   width: 100%;
   max-width: none;
@@ -434,24 +375,6 @@
 .work__table > table {
   min-width: 0;
 }
-.work-item__badges {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-}
-.decisions__inbox {
-  width: 100%;
-  max-width: none;
-}
-.decisions__answer {
-  margin-top: var(--space-4);
-}
-.decisions__answer-head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
 /* The whole row opens the item: the title button's hit area is stretched over the row. */
 .work__table tbody tr {
   position: relative;

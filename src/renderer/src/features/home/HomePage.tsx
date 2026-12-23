@@ -270,14 +270,14 @@ function NeedsYou() {
   const live = useRuns((s) => s.live)
   const decisions = useMemo(() => pendingDecisions(live).slice(0, 4), [live])
   return (
-    <Panel title="Needs you" to={{ page: 'work', tab: 'decisions' }} action="Open decisions">
+    <Panel title="Needs you" to={{ page: 'needs-you' }} action="Open decisions">
       {decisions.length === 0 ? (
         <p className="muted home-panel__empty">Nothing is waiting for you.</p>
       ) : (
         <ul className="home-list">
           {decisions.map((d) => (
             <li key={d.key}>
-              <Link to={{ page: 'work', tab: 'decisions' }} className="home-list__row">
+              <Link to={{ page: 'needs-you' }} className="home-list__row">
                 <span className="truncate"><strong>{d.factoryName}</strong> <span className="muted">· {d.step.title}</span></span>
                 <time className="faint" dateTime={new Date(d.since).toISOString()}>{formatRelative(d.since)}</time>
               </Link>

@@ -160,7 +160,6 @@ function FactorySettingsBody({ draft, factory, part }: { draft: FactoryDraft; fa
               checked={factory.trustCommands === true}
               onChange={(on) => void setTrust(on)}
               label="Trust commands (run without asking)"
-              showDescription
               description={
                 commands > 0
                   ? `Off by default. This factory has ${commands} command or device step${commands === 1 ? '' : 's'}; each one asks for approval before it runs.`
@@ -198,7 +197,6 @@ function FactorySettingsBody({ draft, factory, part }: { draft: FactoryDraft; fa
                     checked={factory.unattendedCommandAccess === true}
                     onChange={(on) => void setUnattended(on)}
                     label="Also on CI and scheduled runs"
-                    showDescription
                     description="Off by default. Runs started by a followed pull request or a schedule have nobody watching, so they only propose changes."
                   />
                   {factory.unattendedCommandAccess ? (
@@ -259,7 +257,6 @@ function FactorySettingsBody({ draft, factory, part }: { draft: FactoryDraft; fa
           </Field>
           <Switch
             label="Send device screenshots to the agent"
-            showDescription
             description="When a device step took screenshots, an agent that accepts images gets the latest ones (up to three) with its next prompt."
             checked={factory.attachScreenshots === true}
             onChange={(on) =>

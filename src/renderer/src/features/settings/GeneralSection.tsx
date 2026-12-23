@@ -10,6 +10,8 @@ import { supervisedPolicy } from '@shared/autonomy-helpers'
 import { Field, NumberField, Switch } from '@/components/Fields'
 import { AutonomyEditor } from '@/features/factories/AutonomyEditor'
 import { PauseAutonomy } from '@/features/factories/PauseAutonomy'
+import { AboutSection } from './AboutSection'
+import { SetupSection } from './SetupSection'
 import { Card } from '@/components/Card'
 
 function UiScale({ value }: { value: number }) {
@@ -48,6 +50,16 @@ const TABS: readonly TabItem<GeneralTab>[] = [
 ]
 
 export function GeneralSection() {
+  return (
+    <div className="stack">
+      <SetupSection />
+      <Preferences />
+      <AboutSection />
+    </div>
+  )
+}
+
+function Preferences() {
   const [tab, setTab] = useState<GeneralTab>('appearance')
   const { data: settings, state, error } = useCatalog((s) => s.settings)
   const loadSettings = useCatalog((s) => s.loadSettings)

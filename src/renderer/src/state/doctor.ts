@@ -36,5 +36,3 @@ export function summarizeChecks(checks: readonly DoctorCheck[]): { fail: number;
     ok: checks.filter((c) => c.status === 'ok').length
   }
 }
-
-export { setupProgress } from '@/lib/setupProgress'

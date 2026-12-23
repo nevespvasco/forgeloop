@@ -15,7 +15,7 @@ export function OnboardingCard() {
       </p>
       <div className="onboarding__actions">
         <Button variant="primary" onClick={() => navigate({ page: 'settings', section: 'providers' })}>Add an API key</Button>
-        <Button onClick={() => navigate({ page: 'settings', section: 'setup' })}>Setup checklist</Button>
+        <Button onClick={() => navigate({ page: 'settings', section: 'general' })}>Setup checklist</Button>
       </div>
     </Card>
   )

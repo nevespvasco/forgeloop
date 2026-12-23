@@ -1,5 +1,6 @@
 import {
   Archive,
+  Bell,
   ArrowDown,
   ArrowRight,
   ArrowUp,
@@ -78,6 +79,7 @@ import {
  * Vitest config has no `@/` alias.
  */
 export const ICONS = {
+  bell: Bell,
   search: Search,
   plus: Plus,
   check: Check,

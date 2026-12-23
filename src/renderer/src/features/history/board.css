@@ -1,0 +1,53 @@
+/* Board */
+.board__toolbar {
+  width: 100%;
+  max-width: var(--content-width);
+  margin: var(--space-5) auto 0;
+  padding: 0 var(--space-6);
+}
+.board__toolbar + .board,
+.board__toolbar + .work__fill {
+  margin-top: 0;
+}
+.board {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: var(--space-5);
+  align-items: start;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  max-width: var(--content-width);
+  margin: var(--space-5) auto 0;
+  padding: 0 var(--space-6) var(--space-4);
+  overflow: auto;
+}
+.board__empty,
+.board__more {
+  margin: 0;
+  padding: var(--space-1) 0;
+  font-size: var(--text-sm);
+  color: var(--text-faint);
+}
+
+.board__inbox {
+  width: 100%;
+  max-width: none;
+}
+/* The kit's board is drawn for a page with a reset; here lists carry no markers or margins of their own. */
+.board__inbox ul,
+.board__inbox ol {
+  list-style: none;
+  margin: 0;
+}
+.board__inbox h2,
+.board__inbox p {
+  margin: 0;
+}
+
+@media (max-width: 62rem) {
+  .board,
+  .board__toolbar {
+    padding-inline: var(--space-5);
+  }
+}
