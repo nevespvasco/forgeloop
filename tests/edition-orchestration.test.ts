@@ -67,12 +67,14 @@ function fakeRuns() {
   const cancelled: string[] = []
   const resumed: string[] = []
   const steered: [string, string][] = []
+  /** What a person wrote, as each new run got it. */
+  const told: (string[] | undefined)[] = []
   /** What `status` says about a run, `running` unless a test says otherwise. */
   const statuses: Record<string, Awaited<ReturnType<RunPort['status']>>> = {}
   const refuse: { resume?: string } = {}
   const warn: { text?: string } = {}
   const port: RunPort = {
-    start: async (i) => (started.push(i.task.id), attempts.push(i.attempt), { runId: `run-${i.task.id}` }),
+    start: async (i) => (started.push(i.task.id), attempts.push(i.attempt), told.push(i.messages), { runId: `run-${i.task.id}` }),
     resume: async (id, message) => {
       if (refuse.resume) throw new Error(refuse.resume)
       resumed.push(id)
@@ -83,7 +85,7 @@ function fakeRuns() {
     cancel: async (id) => void cancelled.push(id),
     status: async (id) => statuses[id] ?? 'running'
   }
-  return { port, started, attempts, cancelled, resumed, statuses, refuse, warn, steered }
+  return { port, started, attempts, cancelled, resumed, statuses, refuse, warn, steered, told }
 }
 
 describe('scheduler', () => {
@@ -911,6 +913,153 @@ describe('lifecycle: writing to a task', () => {
     await seedWorking({ phase: 'waiting-checks' })
     await expect(h.lifecycle.steer('p1', 'A-1', 'hello')).rejects.toThrow(/not running/)
     expect(h.runs.steered).toEqual([])
+  })
+})
+
+describe('lifecycle: a message to a stopped task is never dropped (ADR-0129)', () => {
+  const PR = { repo: 'acme/api', number: 5 }
+  const row = async () => (await store.tasks('p1')).find((r) => r.taskId === 'A-1') as TaskRow
+  const red = async () => ({ state: 'open' as const, checks: 'failure' as const, headSha: 'b'.repeat(40) })
+  const review = (over: object = {}) => async () => ({ baseBranch: 'develop', headSha: 'a'.repeat(40), draft: false, mergeable: 'clean' as const, humanApproved: true, changesRequested: false, threads: [], texts: [], ...over })
+  const evaluate = (h: ReturnType<typeof lifecycleHarness>, over: Partial<RunPort> = {}) =>
+    createScheduler({ store, source: () => fakeSource([task('A-1')], h.src.states).port, judge: judge({}), quota: quota(null), runs: { ...h.runs.port, ...over }, paused: () => false, onStartFailure: async (r, why) => h.lifecycle.block(r, why) }).evaluate()
+
+  it('reaches the next fix run of a task with a pull request, once', async () => {
+    const got: (string[] | undefined)[] = []
+    const h = lifecycleHarness({ pr: { state: red, startFix: async (r) => (got.push(r.messages), { runId: `fix-${got.length}` }) } })
+    await seedWorking({ phase: 'blocked', pullRequest: PR, fixAttempts: 3 })
+    await h.lifecycle.steer('p1', 'A-1', 'Mock the clock in that test.')
+    expect(await row()).toMatchObject({ phase: 'waiting-checks', messages: ['Mock the clock in that test.'] })
+    await h.lifecycle.reconcile()
+    expect(got).toEqual([['Mock the clock in that test.']])
+    expect((await row()).messages).toBeUndefined()
+    // The next fix run is for another commit: it is not told again.
+    h.runs.statuses['fix-1'] = 'succeeded'
+    await store.upsertTask({ ...(await row()), fixHeadSha: 'c'.repeat(40) })
+    await h.lifecycle.reconcile()
+    expect(got).toEqual([['Mock the clock in that test.'], undefined])
+  })
+  it('stays for the next try when the fix run cannot start, through a block and a plain Resume', async () => {
+    let fails = true
+    const got: (string[] | undefined)[] = []
+    const h = lifecycleHarness({ pr: { state: red, startFix: async (r) => { if (fails) throw new Error('no provider'); got.push(r.messages); return { runId: 'fix-1' } } } })
+    await seedWorking({ phase: 'blocked', pullRequest: PR })
+    await h.lifecycle.resume('p1', 'A-1', 'Mock the clock.')
+    for (let i = 0; i < 3; i++) await h.lifecycle.reconcile()
+    expect(await row()).toMatchObject({ phase: 'blocked', messages: ['Mock the clock.'] })
+    fails = false
+    await h.lifecycle.resume('p1', 'A-1')
+    await h.lifecycle.reconcile()
+    expect(got).toEqual([['Mock the clock.']])
+  })
+  it('reaches the run that answers a review, and the one that checks a merge', async () => {
+    const got: string[] = []
+    const h = lifecycleHarness({ pr: { nextReviewFix: async () => ({ id: 'r1', comments: 1, report: 'x' }), startReviewFix: async (r) => (got.push(`review ${r.messages}`), { runId: 'fix-r' }) } })
+    await seedWorking({ phase: 'blocked', pullRequest: PR })
+    await h.lifecycle.resume('p1', 'A-1', 'Keep the name.')
+    await h.lifecycle.reconcile()
+    const m = lifecycleHarness({ pr: { reviewState: review({ mergeable: 'conflicting' }), startMergeCheck: async (r) => (got.push(`merge ${r.messages}`), { runId: 'fix-m' }) } })
+    await seedWorking({ phase: 'blocked', pullRequest: PR, fixRunId: undefined })
+    await m.lifecycle.resume('p1', 'A-1', 'Take theirs.')
+    await m.lifecycle.reconcile()
+    expect(got).toEqual(['review Keep the name.', 'merge Take theirs.'])
+  })
+  it.each([
+    ['its checks pass and nothing asks for work', {}, {}, /no fix run is coming/i],
+    ['it was closed', { state: async () => ({ state: 'closed' as const, checks: 'none' as const }) }, {}, /closed/],
+    ['it was merged', { state: async () => ({ state: 'merged' as const, checks: 'success' as const }) }, {}, /merged/],
+    ['its worktree was removed', { state: red }, { worktreeRemoved: true }, /worktree was removed/]
+  ])('is refused, with nothing changed, for a pull request when %s', async (_name, pr, extra, why) => {
+    const h = lifecycleHarness({ pr })
+    await seedWorking({ phase: 'blocked', pullRequest: PR, resumes: 2, ...extra })
+    const before = await row()
+    await expect(h.lifecycle.steer('p1', 'A-1', 'Rename it.')).rejects.toMatchObject({ name: 'AppError', message: expect.stringMatching(why) })
+    expect(await row()).toEqual(before)
+    expect(h.log).toEqual([])
+    // Without a message the same task still goes on.
+    await h.lifecycle.resume('p1', 'A-1')
+    expect((await row()).phase).toBe('waiting-checks')
+  })
+  it('stops the merge and says so when the checks turn green before any fix run read it', async () => {
+    let checks: 'pending' | 'success' = 'pending'
+    const h = lifecycleHarness({ pr: { state: async () => ({ state: 'open', checks }) } })
+    await seedWorking({ phase: 'paused', pullRequest: PR })
+    await h.lifecycle.steer('p1', 'A-1', 'Rename the secret button.')
+    await h.lifecycle.reconcile()
+    checks = 'success'
+    await h.lifecycle.reconcile()
+    expect(h.log).not.toContain('merge')
+    expect(await row()).toMatchObject({ phase: 'blocked', reason: expect.stringMatching(/your message was not read/i) })
+    expect(h.src.bodies.join('\n')).not.toContain('secret button')
+    // Resume is the way on without it.
+    await h.lifecycle.resume('p1', 'A-1')
+    await h.lifecycle.reconcile()
+    expect(h.log).toContain('merge')
+  })
+
+  it.each([
+    ['its run stopped on a wrong base', 'failed', {}, true],
+    ['its worktree was removed', 'failed', { worktreeRemoved: true }, false],
+    ['its run is gone', 'unknown', {}, false],
+    ['it never had a run (a question before the start)', 'unknown', { runId: undefined }, false]
+  ] as const)('reaches the new run when %s', async (_name, status, extra, wrongBase) => {
+    const h = lifecycleHarness({ states: { 'A-1': 'Blocked' }, ...(wrongBase ? { base: { report: async () => ({ branch: 'x', missing: ['a.ts'] }), check: async () => ({ ok: false, why: 'error' }) } } : {}) })
+    await seedWorking({ phase: 'blocked', agentState: 'Blocked', ...extra })
+    h.runs.statuses['run-A-1'] = status
+    await h.lifecycle.steer('p1', 'A-1', 'Build only the list.')
+    expect(await row()).toMatchObject({ phase: 'queued', messages: ['Build only the list.'] })
+    // It is on disk: closing the app does not lose it.
+    store = new EditionStore(join(dir, 'edition.json'))
+    await evaluate(h)
+    expect(h.runs.told).toEqual([['Build only the list.']])
+  })
+  it('reaches the new run of a task that waited for the base', async () => {
+    const h = lifecycleHarness()
+    await seedWorking({ phase: 'waiting-prerequisite', waitsFor: ['PREREQ-test'], waitedOn: ['test'] })
+    await h.lifecycle.resume('p1', 'A-1', 'Skip the chart.')
+    expect(await row()).toMatchObject({ phase: 'queued', messages: ['Skip the chart.'] })
+  })
+  it('is kept until the pull request opens, so a task that starts again by itself is told again', async () => {
+    const h = lifecycleHarness({ states: { 'A-1': 'Blocked' } })
+    await seedWorking({ phase: 'blocked', worktreeRemoved: true })
+    h.runs.statuses['run-A-1'] = 'failed'
+    await h.lifecycle.steer('p1', 'A-1', 'Build only the list.')
+    await evaluate(h, { start: async () => { throw new Error('no provider') } })
+    expect(await row()).toMatchObject({ phase: 'blocked', messages: ['Build only the list.'] })
+    await h.lifecycle.steer('p1', 'A-1', 'And no paging.')
+    await evaluate(h)
+    expect(h.runs.told).toEqual([['Build only the list.', 'And no paging.']])
+    expect((await row()).messages).toHaveLength(2)
+    await h.lifecycle.onPullRequestOpened('run-A-1', { ...PR, url: 'https://github.com/acme/api/pull/5' })
+    expect((await row()).messages).toBeUndefined()
+  })
+  it('goes with the resumed run, and with the new one if that run is thrown away', async () => {
+    const h = lifecycleHarness({ states: { 'A-1': 'Blocked' } })
+    await seedWorking({ phase: 'blocked' })
+    h.runs.statuses['run-A-1'] = 'failed'
+    await h.lifecycle.steer('p1', 'A-1', 'Build only the list.')
+    expect(h.runs.steered).toEqual([['run-A-1', 'Build only the list.']])
+    expect(await row()).toMatchObject({ phase: 'working', messages: ['Build only the list.'] })
+  })
+  it('travels capped and with its braces defused, keeps the newest ten, and is refused when empty', async () => {
+    const h = lifecycleHarness()
+    await seedWorking({ phase: 'blocked', worktreeRemoved: true, messages: Array.from({ length: 10 }, (_, i) => `m${i}`) })
+    const before = await row()
+    await expect(h.lifecycle.steer('p1', 'A-1', ' \u0000 ')).rejects.toMatchObject({ name: 'AppError', message: expect.stringMatching(/empty/) })
+    expect(await row()).toEqual(before)
+    await h.lifecycle.steer('p1', 'A-1', `{{files}}${'x'.repeat(5000)}`)
+    const messages = (await row()).messages ?? []
+    expect(messages).toHaveLength(10)
+    expect(messages[0]).toBe('m1')
+    expect(messages[9]).toHaveLength(2000)
+    expect(messages[9]).toMatch(/^\{ \{files\} \}/)
+  })
+  it('is refused, not ignored, for a task that is unknown or not stopped', async () => {
+    const h = lifecycleHarness()
+    await seedWorking({ phase: 'merged' })
+    await expect(h.lifecycle.resume('p1', 'A-1', 'hi')).rejects.toMatchObject({ name: 'AppError' })
+    await expect(h.lifecycle.resume('p1', 'NOPE', 'hi')).rejects.toMatchObject({ name: 'AppError' })
+    await expect(h.lifecycle.steer('p1', 'A-1', 'hi')).rejects.toMatchObject({ name: 'AppError' })
   })
 })
 

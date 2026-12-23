@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { WorkItemRefSchema } from '@shared/domain'
+import { STEER_MAX_CHARS, STEER_MAX_QUEUED } from '@shared/steer'
 import { VERIFICATION_CATEGORIES } from '@shared/verification'
 import type { EditionProjectConfig, TaskRow } from '@autopilot/shared/types'
 import { defaultProjectConfig } from '@autopilot/shared/types'
@@ -63,6 +64,7 @@ const TaskRowSchema = z.object({
   acceptedInherited: z.array(z.enum(['lint', 'typecheck', 'format', 'test', 'build'])).max(5).optional(),
   /** Paused by a cause every task shares (ADR-0174), not by a person. */
   held: z.boolean().optional(),
+  messages: z.array(z.string().max(STEER_MAX_CHARS)).max(STEER_MAX_QUEUED).optional(),
   reason: z.string().max(500).optional(),
   updatedAt: z.number()
 })

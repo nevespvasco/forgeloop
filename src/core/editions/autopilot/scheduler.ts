@@ -172,7 +172,7 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
     evaluation.remaining = remaining
     if (resetAt !== undefined) evaluation.resetAt = resetAt
 
-    interface Candidate { projectId: string; task: SourceTask; size: TaskSize; attempt?: number; scopeAsked?: boolean; notes?: string[]; baseBranch?: string; prerequisite?: TaskRow['prerequisite']; acceptedChecks?: TaskRow['acceptedInherited'] }
+    interface Candidate { projectId: string; task: SourceTask; size: TaskSize; attempt?: number; scopeAsked?: boolean; notes?: string[]; baseBranch?: string; prerequisite?: TaskRow['prerequisite']; acceptedChecks?: TaskRow['acceptedInherited']; messages?: string[] }
     const perProject: Candidate[][] = []
     let reserve = 0
     for (const projectId of await deps.store.projectIds()) {
@@ -224,7 +224,8 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
         const baseBranch = known.get(task.id)?.baseBranch
         const prerequisite = known.get(task.id)?.prerequisite
         const accepted = known.get(task.id)?.acceptedInherited
-        chosen.push({ projectId, task, size, ...(prerequisite ? { prerequisite } : {}), ...(accepted?.length ? { acceptedChecks: accepted } : {}), ...(attempt ? { attempt } : {}), ...(known.get(task.id)?.scopeAsked ? { scopeAsked: true } : {}), ...(notes?.length ? { notes } : {}), ...(baseBranch ? { baseBranch } : {}) })
+        const messages = known.get(task.id)?.messages
+        chosen.push({ projectId, task, size, ...(prerequisite ? { prerequisite } : {}), ...(accepted?.length ? { acceptedChecks: accepted } : {}), ...(attempt ? { attempt } : {}), ...(known.get(task.id)?.scopeAsked ? { scopeAsked: true } : {}), ...(notes?.length ? { notes } : {}), ...(baseBranch ? { baseBranch } : {}), ...(messages?.length ? { messages } : {}) })
       }
       if (chosen.length) perProject.push(chosen)
       // The ones past the limit of active tasks are not looked at this time: say how many wait and why, so a short list is not a mystery.
@@ -283,7 +284,7 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
             await deps.store.upsertTask({ projectId: c.projectId, taskId: c.task.id, title: c.task.title, ref: c.task.ref, ...taskUrl(c.task), phase: 'working', agentState: taken })
           }
         }
-        const { runId } = await deps.runs.start({ projectId: c.projectId, config, task: c.task, size: c.size, ...(c.prerequisite ? { prerequisite: c.prerequisite.check } : {}), ...(c.acceptedChecks?.length ? { acceptedChecks: c.acceptedChecks } : {}), ...(c.attempt ? { attempt: c.attempt } : {}), ...(c.notes?.length ? { notes: c.notes } : {}), ...(c.baseBranch ? { baseBranch: c.baseBranch } : {}) })
+        const { runId } = await deps.runs.start({ projectId: c.projectId, config, task: c.task, size: c.size, ...(c.prerequisite ? { prerequisite: c.prerequisite.check } : {}), ...(c.acceptedChecks?.length ? { acceptedChecks: c.acceptedChecks } : {}), ...(c.attempt ? { attempt: c.attempt } : {}), ...(c.notes?.length ? { notes: c.notes } : {}), ...(c.baseBranch ? { baseBranch: c.baseBranch } : {}), ...(c.messages ? { messages: c.messages } : {}) })
         await deps.store.upsertTask({ projectId: c.projectId, taskId: c.task.id, title: c.task.title, ref: c.task.ref, ...taskUrl(c.task), phase: 'working', runId })
         evaluation.started.push({ projectId: c.projectId, taskId: c.task.id })
       } catch (error) {
