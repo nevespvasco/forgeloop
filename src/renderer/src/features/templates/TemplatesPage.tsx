@@ -183,7 +183,7 @@ export function TemplatesPage() {
 
   return (
     <div className="page">
-      <PageHeader title="Templates" subtitle="Using one makes a factory of your own that you can change." actions={projectPicker} />
+      <PageHeader title="Templates" actions={projectPicker} />
       <div className="page__inner">
         {projects.length === 0 && projectsState === 'ready' ? (
           <Callout tone="info" role="status" title="Add a project to use a template">

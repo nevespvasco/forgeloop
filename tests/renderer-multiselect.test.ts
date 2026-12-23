@@ -1,23 +1,20 @@
 import { describe, expect, it } from 'vitest'
-import type { Factory, Project } from '../src/shared/domain'
-import { buildProjectTree, visibleFactoryOrder } from '../src/renderer/src/lib/projectTree'
+import type { Factory } from '../src/shared/domain'
+import { sidebarFactories } from '../src/renderer/src/lib/projectTree'
 import { applySetupChange } from '../src/renderer/src/lib/factoryFlow'
 
 const factory = (id: string, extra: Partial<Factory> = {}): Factory =>
   ({ id, name: id, description: '', inputHint: '', context: { include: [], exclude: [], maxBytes: 60_000, includeTree: true }, steps: [], createdAt: 0, updatedAt: 0, pinned: false, ...extra }) as Factory
-const project = (id: string, name: string): Project => ({ id, name, path: `/p/${name}`, createdAt: 0, updatedAt: 0, templateIds: [] }) as unknown as Project
 
-describe('visibleFactoryOrder', () => {
-  const projects = [project('a', 'Alpha'), project('b', 'Beta')]
-  const factories = [factory('f1', { projectId: 'a', pinned: true }), factory('f2', { projectId: 'a' }), factory('f3', { projectId: 'b' }), factory('f4')]
-  const tree = buildProjectTree(projects, factories)
-
-  it('lists pinned first, then groups in order, each factory once', () => {
-    expect(visibleFactoryOrder(tree, {})).toEqual(['f1', 'f2', 'f3', 'f4'])
+describe('sidebarFactories', () => {
+  it('lists the pinned ones when there are any, and never an archived one', () => {
+    const list = [factory('f1', { pinned: true }), factory('f2'), factory('f3', { pinned: true, archivedAt: 1 })]
+    expect(sidebarFactories(list)).toMatchObject({ pinned: true, items: [{ id: 'f1' }] })
   })
-  it('skips factories in a folded group', () => {
-    expect(visibleFactoryOrder(tree, { b: true })).toEqual(['f1', 'f2', 'f4'])
-    expect(visibleFactoryOrder(tree, { none: true })).toEqual(['f1', 'f2', 'f3'])
+  it('lists the few that changed last when none is pinned', () => {
+    const list = Array.from({ length: 9 }, (_, i) => factory(`f${i}`, { updatedAt: i }))
+    expect(sidebarFactories(list)).toMatchObject({ pinned: false })
+    expect(sidebarFactories(list).items.map((f) => f.id)).toEqual(['f8', 'f7', 'f6', 'f5', 'f4', 'f3'])
   })
 })
 

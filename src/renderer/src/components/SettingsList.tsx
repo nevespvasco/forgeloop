@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react'
-import { Card } from './Card'
 
 interface SectionProps {
   title: string
@@ -14,20 +13,18 @@ interface SectionProps {
 }
 
 /**
- * A named group of settings: its title is a heading above one card (ADR-0177). Every settings screen of the app, of a factory and of a
- * project is a stack of these.
+ * A named group of settings: its name on the left, its fields on the right, a line between groups (ADR-0177). Every settings screen of
+ * the app, of a factory and of a project is a stack of these.
  */
 export function SettingsBlock({ title, description, action, id, className, children }: SectionProps) {
   return (
     <section className={`settings-block${className ? ` ${className}` : ''}`} aria-label={title} id={id}>
-      <header className="settings-block__head">
-        <div className="settings-block__text">
-          <h2 className="settings-block__title">{title}</h2>
-          {description ? <p className="settings-block__description">{description}</p> : null}
-        </div>
+      <header>
+        <h2 className="settings-block__title">{title}</h2>
+        {description ? <p className="settings-block__description">{description}</p> : null}
         {action ? <div className="settings-block__action">{action}</div> : null}
       </header>
-      <Card className="settings-block__card">{children}</Card>
+      <div className="settings-block__body">{children}</div>
     </section>
   )
 }

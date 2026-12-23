@@ -109,7 +109,7 @@ export function ArchivedDialog() {
       }
     >
       {nothing ? (
-        <p className="muted">Nothing is archived. Archive a project or factory from its ⋯ menu in the sidebar to tidy it away without losing it.</p>
+        <p className="muted">Nothing is archived. Archive a project or factory from its ⋯ menu to tidy it away without losing it.</p>
       ) : (
         <FilterList
           items={items}

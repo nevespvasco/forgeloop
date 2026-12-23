@@ -17,6 +17,7 @@
 @import 'tailwindcss/theme.css' layer(theme);
 @import 'tailwindcss/utilities.css' layer(utilities) source(none);
 
+@import 'aifactory-ui/fonts.css';
 @import './tokens.css';
 @import './base.css' layer(base);
 @import './kit-bridge.css';
@@ -68,7 +69,9 @@
 @import 'aifactory-ui/source/copy-button.css';
 @import 'aifactory-ui/source/suggest-input.css';
 @import 'aifactory-ui/source/secret-field.css';
+@import 'aifactory-ui/source/resizable.css';
 
 @import './components.css';
 @import './layout.css';
+@import './frame.css';
 @import './sibling.css';

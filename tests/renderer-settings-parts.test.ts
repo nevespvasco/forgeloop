@@ -15,6 +15,6 @@ describe('factory settings tab and the one factory menu (ADR-0177)', () => {
 
   it('there is one factory menu, and it holds every action', () => {
     for (const id of ['rename', 'pin', 'duplicate', 'copy', 'template', 'export', 'project-file', 'versions', 'runs', 'archive', 'delete']) expect(menu).toContain(`id: '${id}'`)
-    for (const user of ['features/factories/workspace/WorkspaceHeader.tsx', 'features/shell/ProjectTree.tsx']) expect(read(user)).toContain('useFactoryMenu(')
+    for (const user of ['features/factories/workspace/WorkspaceHeader.tsx', 'features/factories/list/FactoryCard.tsx']) expect(read(user)).toContain('useFactoryMenu(')
   })
 })

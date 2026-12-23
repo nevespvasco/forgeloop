@@ -141,7 +141,7 @@ export function FactoriesPage() {
 
   return (
     <div className="page">
-      <PageHeader title="Factories" subtitle="A factory is a set of AI steps you can run again and again." actions={factories.length > 0 ? newFactory : undefined} />
+      <PageHeader title="Factories" actions={factories.length > 0 ? newFactory : undefined} />
       <div className="page__inner">
         {needsProvider ? <OnboardingCard /> : null}
 

@@ -183,7 +183,6 @@ export function MemoryPage() {
     <div className="page">
       <PageHeader
         title="Memory"
-        subtitle="Short notes your runs can read: preferences, facts about this machine, things a run learned. What the project’s own docs say does not need a note."
         actions={adding || (data && entries.length === 0) ? undefined : <Button variant="primary" icon="plus" onClick={add}>New note</Button>}
       />
       <div className="page__inner memory">

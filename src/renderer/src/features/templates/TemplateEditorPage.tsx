@@ -92,10 +92,8 @@ function Editor({ template, all }: { template: FactoryTemplate; all: readonly Fa
 
   return (
     <div className="page">
-      <PageHeader
-        eyebrow={<Link to={{ page: 'templates' }} className="muted">← Templates</Link>}
+      <PageHeader parent={{ label: "Templates", to: { page: "templates" } }}
         title={factory.name.trim() || template.name}
-        subtitle={from ? `Your version of the built-in “${from}”.` : shipped ? 'A built-in template. Saving makes your own version, and you can go back to the original.' : undefined}
         actions={
           <>
             <Button onClick={close}>Close</Button>

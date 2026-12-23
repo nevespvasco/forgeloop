@@ -1,51 +1,47 @@
-import { useId, useMemo, useState } from 'react'
-import { Collapse } from 'aifactory-ui'
+import { useMemo, useState, type ReactNode } from 'react'
 import { api } from '@/api'
-import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
-import { Card } from '@/components/Card'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Icon } from '@/components/Icon'
-import { Link } from '@/components/Link'
 import { PageHeader } from '@/components/PageHeader'
+import { Row, Rows, RowsHeading } from '@/components/Rows'
 import { SkeletonBlock } from '@/components/Skeleton'
+import { SplitView } from '@/components/SplitView'
 import { waitedFor } from '@/kit/decisions'
 import { useNow } from '@/lib/clock'
-import { pendingDecisions, type Decision } from '@/lib/decisions'
+import { pendingDecisions } from '@/lib/decisions'
 import { followUpsLabel } from '@/lib/followUps'
 import { formatRelative } from '@/lib/format'
 import { useAsync, useDocumentTitle } from '@/lib/hooks'
 import { navigate } from '@/lib/router'
-import { openRun, useRuns } from '@/state/runs'
+import { openRun, useLiveRun, useRuns } from '@/state/runs'
+import { FollowUpsPanel } from '../runs/FollowUpsPanel'
 import { gateLabel, GatePanel } from '../runs/GatePanel'
 import './needs.css'
 
-/** One waiting step. Its line opens in place onto the same panel, and so the same approval, as the run's own page. */
-function WaitingItem({ decision, open, onToggle, now }: { decision: Decision; open: boolean; onToggle(): void; now: number }) {
-  const id = useId()
-  const waited = waitedFor(decision.since, now)
+/** The right pane: what the row is about, the way to its run, then the panel that answers it. */
+function Pane({ title, where, onOpen, hidden, children }: { title: string; where: string; onOpen(): void; hidden?: boolean; children: ReactNode }) {
   return (
-    <Card as="li" className={`needs-item${open ? ' needs-item--open' : ''}`}>
-      <div className="needs-item__head">
-        <button type="button" className="needs-item__toggle" data-nav-item aria-expanded={open} aria-controls={id} onClick={onToggle}>
-          <Icon name="chevronRight" size={16} className="needs-item__chevron" />
-          <span className="needs-item__text">
-            <span className="needs-item__title truncate">{gateLabel(decision.step, decision.gate)}</span>
-            <span className="needs-item__where truncate">{decision.factoryName} · {decision.step.title} · {waited === 'just now' ? waited : `waiting ${waited}`}</span>
-          </span>
-        </button>
-        <Button size="sm" variant="ghost" onClick={() => openRun(decision.factoryId, decision.runId)}>Open run</Button>
-        {open ? null : <Button size="sm" onClick={onToggle}>Answer</Button>}
+    <div className="needs-pane" hidden={hidden}>
+      <div className="pane__head">
+        <div className="pane__title">
+          <h2 className="truncate">{title}</h2>
+          <p className="needs-pane__where truncate">{where}</p>
+        </div>
+        <Button size="sm" variant="ghost" onClick={onOpen}>Open run</Button>
       </div>
-      <Collapse open={open} id={id}>
-        {open ? (
-          <div className="needs-item__panel">
-            <GatePanel runId={decision.runId} step={decision.step} gate={decision.gate} projectPath={decision.projectPath} />
-          </div>
-        ) : null}
-      </Collapse>
-    </Card>
+      <div className="pane__scroll"><div className="pane__body">{children}</div></div>
+    </div>
   )
+}
+
+/** The follow-ups of one run, dealt with here like on the run's own page. */
+function RunFollowUps({ runId }: { runId: string }) {
+  const { live, load, retry } = useLiveRun(runId)
+  if (live) return <FollowUpsPanel run={live.run} />
+  if (load?.status === 'error') return <ErrorState compact title="Could not load this run" message={load.message} onRetry={retry} />
+  if (load?.status === 'missing') return <p className="muted">This run was deleted.</p>
+  return <SkeletonBlock rows={4} label="Loading follow-ups" />
 }
 
 /**
@@ -58,67 +54,87 @@ function useFollowUpRuns() {
   return useAsync(() => api.runs.list({ openFollowUps: true }), [stamp])
 }
 
-/** Everything waiting on a person, across every factory, then the work the steps noticed and left out (ADR-0177). */
+/** Everything waiting on a person, across every factory, then the work the steps noticed and left out (ADR-0177): a list, and the answer beside it. */
 export function NeedsYouPage() {
   useDocumentTitle('Needs you · Forgeloop')
   const live = useRuns((s) => s.live)
   const decisions = useMemo(() => pendingDecisions(live), [live])
   const now = useNow()
   const followUps = useFollowUpRuns()
-  const [toggled, setToggled] = useState<Readonly<Record<string, boolean>>>({})
-  // The one that has waited longest is open already; several can be open at once, so half an answer is never lost by opening another.
-  const isOpen = (key: string): boolean => toggled[key] ?? key === decisions[0]?.key
   const rows = followUps.data ?? []
+  // Undefined until something is chosen: then the one that has waited longest. Null after going back to the list.
+  const [chosen, setChosen] = useState<string | null | undefined>(undefined)
+  // Panels already opened stay in the page while they are hidden, so half an answer is never lost by looking at another question.
+  const [visited, setVisited] = useState<Readonly<Record<string, true>>>({})
+  const first = decisions[0]?.key ?? rows[0]?.id
+  const known = (key: string): boolean => decisions.some((d) => d.key === key) || rows.some((r) => r.id === key)
+  const current = chosen === null ? undefined : chosen !== undefined && known(chosen) ? chosen : first
+  const choose = (key: string): void => {
+    setVisited((v) => ({ ...v, ...(current ? { [current]: true as const } : {}), [key]: true }))
+    setChosen(key)
+  }
   const nothing = decisions.length === 0 && rows.length === 0 && !followUps.error && !(followUps.loading && !followUps.data)
+  const run = rows.find((r) => r.id === current)
+  const waited = (since: number): string => waitedFor(since, now)
 
   return (
     <div className="page">
-      <PageHeader title="Needs you" subtitle="Runs that wait for your answer, and follow-ups to deal with." />
-      <div className="page__inner needs">
-        {nothing ? (
-          <EmptyState icon="bell" title="Nothing needs you" description="When a run waits for an approval or an answer, it shows up here.">
-            <Button onClick={() => navigate({ page: 'factories' })}>Go to factories</Button>
-          </EmptyState>
-        ) : (
-          <>
+      <PageHeader title="Needs you" {...(decisions.length + rows.length > 0 ? { count: decisions.length + rows.length } : {})} />
+      {nothing ? (
+        <EmptyState icon="bell" title="Nothing needs you" description="When a run waits for an approval or an answer, it shows up here.">
+          <Button onClick={() => navigate({ page: 'factories' })}>Go to factories</Button>
+        </EmptyState>
+      ) : (
+        <SplitView
+          name="needs"
+          detailLabel="Answer"
+          initial={64}
+          onBack={() => setChosen(null)}
+          detail={
+            current ? (
+              <>
+                {decisions.filter((d) => d.key === current || visited[d.key]).map((d) => (
+                  <Pane key={d.key} hidden={d.key !== current} title={gateLabel(d.step, d.gate)} where={`${d.factoryName} · ${d.step.title}`} onOpen={() => openRun(d.factoryId, d.runId)}>
+                    <GatePanel runId={d.runId} step={d.step} gate={d.gate} projectPath={d.projectPath} />
+                  </Pane>
+                ))}
+                {run ? (
+                  <Pane key={run.id} title={run.input} where={run.factoryName} onOpen={() => openRun(run.factoryId, run.id)}>
+                    <RunFollowUps runId={run.id} />
+                  </Pane>
+                ) : null}
+              </>
+            ) : null
+          }
+        >
+          <div className="pane__scroll">
             {decisions.length > 0 ? (
-              <section aria-label="Waiting for your answer" className="needs__group">
-                <ul className="needs__list">
+              <section aria-label="Waiting for your answer">
+                <RowsHeading count={decisions.length}>Waiting for your answer</RowsHeading>
+                <Rows label="Waiting for your answer">
                   {decisions.map((d) => (
-                    <WaitingItem key={d.key} decision={d} now={now} open={isOpen(d.key)} onToggle={() => setToggled((t) => ({ ...t, [d.key]: !isOpen(d.key) }))} />
+                    <Row key={d.key} selected={d.key === current} onSelect={() => choose(d.key)} title={gateLabel(d.step, d.gate)} sub={`${d.factoryName} · ${d.step.title}`} end={<span title="How long it has waited">{waited(d.since)}</span>} icon={<Icon name="bell" size={16} />} />
                   ))}
-                </ul>
+                </Rows>
               </section>
-            ) : (
-              <p className="muted">No run is waiting for you.</p>
-            )}
+            ) : null}
             {followUps.error ? (
               <ErrorState compact title="Could not load follow-ups" message={followUps.error} onRetry={followUps.reload} />
             ) : followUps.loading && !followUps.data ? (
-              <SkeletonBlock rows={3} label="Loading follow-ups" />
+              <div className="pane__body"><SkeletonBlock rows={3} label="Loading follow-ups" /></div>
             ) : rows.length > 0 ? (
-              <section aria-labelledby="needs-followups" className="needs__group">
-                <h2 id="needs-followups" className="needs__title">Follow-ups</h2>
-                <p className="muted needs__lead">Work a step noticed and left out. Open the run to start it, make it an issue or dismiss it.</p>
-                <ul className="needs__list needs__list--rows">
+              <section aria-label="Follow-ups">
+                <RowsHeading count={rows.length}>Follow-ups</RowsHeading>
+                <Rows label="Follow-ups">
                   {rows.map((r) => (
-                    <li key={r.id}>
-                      <Link to={{ page: 'factory', id: r.factoryId, tab: 'task', runId: r.id }} className="needs-row" data-nav-item onClick={(e) => { e.preventDefault(); openRun(r.factoryId, r.id) }}>
-                        <span className="needs-item__text">
-                          <span className="needs-item__title truncate">{r.input}</span>
-                          <span className="needs-item__where truncate">{r.factoryName} · {formatRelative(r.startedAt, now)}</span>
-                        </span>
-                        <Badge>{followUpsLabel(r.openFollowUps ?? 0)}</Badge>
-                        <Icon name="chevronRight" size={16} />
-                      </Link>
-                    </li>
+                    <Row key={r.id} selected={r.id === current} onSelect={() => choose(r.id)} title={r.input} sub={`${r.factoryName} · ${followUpsLabel(r.openFollowUps ?? 0)}`} end={formatRelative(r.startedAt, now)} icon={<Icon name="bookmark" size={16} />} />
                   ))}
-                </ul>
+                </Rows>
               </section>
             ) : null}
-          </>
-        )}
-      </div>
+          </div>
+        </SplitView>
+      )}
     </div>
   )
 }

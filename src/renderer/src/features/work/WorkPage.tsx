@@ -8,7 +8,7 @@ export function WorkPage() {
   useDocumentTitle('Work · Forgeloop')
   return (
     <div className="page page--fill work">
-      <PageHeader title="Work" subtitle="Pick an issue, a pull request or a note, and run a factory on it." />
+      <PageHeader title="Work" />
       <WorkList />
     </div>
   )

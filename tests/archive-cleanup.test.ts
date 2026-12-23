@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net'
 import { afterEach, describe, expect, it } from 'vitest'
 import { StepSchema } from '../src/shared/domain'
 import { exportFactory, importFactory } from '../src/core/portability'
-import { buildProjectTree, selectRange, toggleSelection } from '../src/renderer/src/lib/projectTree'
+import { archivedCount, selectRange, toggleSelection } from '../src/renderer/src/lib/projectTree'
 import { harness, type Harness } from './service-harness'
 
 /** Archiving and cleaning up (ADR-0044): runs, factories and projects can be archived or deleted, never while a run is active. */
@@ -235,24 +235,11 @@ describe('copying a factory into a project', () => {
   })
 })
 
-describe('the sidebar tree and run selection', () => {
-  const proj = (id: string, name: string, archivedAt?: number) => ({ id, name, path: `/${id}`, context: { include: [], exclude: [], maxBytes: 1, includeTree: true }, templateIds: [], createdAt: 1, updatedAt: 1, ...(archivedAt ? { archivedAt } : {}) })
-  const fac = (id: string, projectId?: string, extra: object = {}) => ({ id, name: id, description: '', context: { include: [], exclude: [], maxBytes: 1, includeTree: true }, inputHint: '', steps: [], createdAt: 1, updatedAt: 1, pinned: false, ...(projectId ? { projectId } : {}), ...extra })
+describe('what is archived and run selection', () => {
 
-  it('groups factories under their projects, then the ones in no project, leaving out what is archived', () => {
-    const tree = buildProjectTree(
-      [proj('b', 'Beta'), proj('a', 'Alpha'), proj('z', 'Old', 5)],
-      [fac('f1', 'a'), fac('f2', 'b', { pinned: true }), fac('f3'), fac('f4', 'a', { archivedAt: 9 }), fac('f5', 'gone')]
-    )
-    expect(tree.groups.map((g) => [g.key, g.factories.map((f) => f.id)])).toEqual([['a', ['f1']], ['b', ['f2']], ['none', ['f3', 'f5']]])
-    expect(tree.pinned.map((f) => f.id)).toEqual(['f2'])
-    expect(tree).toMatchObject({ archivedFactories: 1, archivedProjects: 1 })
-  })
-
-  it('keeps an empty project so a factory can be added to it, and has no "No project" group when nothing is loose', () => {
-    const tree = buildProjectTree([proj('a', 'Alpha')], [])
-    expect(tree.groups).toHaveLength(1)
-    expect(tree.groups[0]?.factories).toEqual([])
+  it('counts what can be restored', () => {
+    expect(archivedCount([{}, { archivedAt: 5 }], [{ archivedAt: 9 }, {}])).toBe(2)
+    expect(archivedCount([{}], [])).toBe(0)
   })
 
   it('selects ranges the way Shift-click does', () => {

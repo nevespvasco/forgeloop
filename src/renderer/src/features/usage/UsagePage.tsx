@@ -86,7 +86,7 @@ export function UsagePage() {
 
   return (
     <div className="page usage">
-      <PageHeader title="Usage" subtitle="Read from the runs kept here. Nothing leaves this machine." />
+      <PageHeader title="Usage" />
 
       <div className="page__inner usage__body">
         <SettingsBlock title="Today" action={<Button size="sm" onClick={() => navigate({ page: 'settings', section: 'providers' })}>Change limits</Button>}>

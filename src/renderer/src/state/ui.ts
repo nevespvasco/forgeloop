@@ -3,23 +3,6 @@ import { prefKey, readPref } from '@/lib/storageKeys'
 import { hotStore } from './hot'
 
 const SIDEBAR = 'sidebar'
-const ALLOWANCE = 'allowance'
-
-function readAllowanceMinimized(): boolean {
-  try {
-    return readPref(window.localStorage, ALLOWANCE) !== 'expanded'
-  } catch {
-    return true
-  }
-}
-
-function writeAllowanceMinimized(minimized: boolean): void {
-  try {
-    window.localStorage.setItem(prefKey(ALLOWANCE), minimized ? 'minimized' : 'expanded')
-  } catch {
-    /* preference is optional */
-  }
-}
 
 function readPreference(): SidebarPreference | undefined {
   try {
@@ -47,8 +30,6 @@ interface UiState {
   /** The user's explicit choice, remembered across sessions. Undefined until they toggle the sidebar. */
   sidebarPreference: SidebarPreference | undefined
   narrowWindow: boolean
-  /** The usage limits in the sidebar are one line until they are opened. Remembered across sessions. */
-  allowanceMinimized: boolean
   paletteOpen: boolean
   paletteMode: PaletteMode
   shortcutsOpen: boolean
@@ -58,7 +39,6 @@ interface UiState {
   /** Set by Ctrl/Cmd+Enter; the Task tab consumes it. */
   runRequest: { factoryId: string; nonce: number } | null
   toggleSidebar(): void
-  toggleAllowance(): void
   /** Reported by the window-width listener in the shell. */
   setNarrowWindow(narrow: boolean): void
   openPalette(mode?: PaletteMode): void
@@ -77,7 +57,6 @@ export const useUi = hotStore<UiState>(import.meta.hot, 'ui', (set) => ({
   sidebarCollapsed: resolveSidebarCollapsed(initialPreference, initialNarrow),
   sidebarPreference: initialPreference,
   narrowWindow: initialNarrow,
-  allowanceMinimized: readAllowanceMinimized(),
   paletteOpen: false,
   paletteMode: 'all',
   shortcutsOpen: false,
@@ -90,11 +69,6 @@ export const useUi = hotStore<UiState>(import.meta.hot, 'ui', (set) => ({
       const sidebarPreference: SidebarPreference = s.sidebarCollapsed ? 'expanded' : 'collapsed'
       writePreference(sidebarPreference)
       return { sidebarPreference, sidebarCollapsed: sidebarPreference === 'collapsed' }
-    }),
-  toggleAllowance: () =>
-    set((s) => {
-      writeAllowanceMinimized(!s.allowanceMinimized)
-      return { allowanceMinimized: !s.allowanceMinimized }
     }),
   setNarrowWindow: (narrowWindow) =>
     set((s) => (s.narrowWindow === narrowWindow ? s : { narrowWindow, sidebarCollapsed: resolveSidebarCollapsed(s.sidebarPreference, narrowWindow) })),

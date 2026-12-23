@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { allowanceRows, dockRows, dockSummary, filterDockRows, observedText, sliceWindow, tightestSummary } from '../src/renderer/src/lib/allowance'
+import { allowanceRows, dockRows, dockSummary, observedText, tightestSummary } from '../src/renderer/src/lib/allowance'
 import type { ProviderAllowance, QuotaWindow } from '../src/shared/spend'
 
 const NOW = Date.parse('2026-12-09T10:00:00Z')
@@ -94,37 +94,5 @@ describe('a thousand providers', () => {
     expect(summary.total).toBe(1000)
     expect(summary.over + summary.close + levels.filter((l) => l === 'ok').length).toBe(1000)
     expect(summary.over).toBeGreaterThan(0)
-  })
-
-  it('searches by every word of the name, and filters by state', () => {
-    expect(filterDockRows(rows, 'provider 1000', 'all').map((r) => r.name)).toEqual(['Provider 1000'])
-    expect(filterDockRows(rows, '  PROVIDER   99 ', 'all').every((r) => r.name.includes('99'))).toBe(true)
-    expect(filterDockRows(rows, 'nothing like it', 'all')).toEqual([])
-    const close = filterDockRows(rows, '', 'close')
-    const over = filterDockRows(rows, '', 'over')
-    expect(over.every((r) => r.level === 'over')).toBe(true)
-    expect(close.every((r) => r.level !== 'ok')).toBe(true)
-    expect(close.length).toBe(over.length + dockSummary(rows).close)
-  })
-
-  it('draws a handful of rows however long the list is', () => {
-    const top = sliceWindow(1000, 0, 384, 48)
-    expect(top).toEqual({ start: 0, end: 12, offset: 0, height: 48_000 })
-    const middle = sliceWindow(1000, 24_000, 384, 48)
-    expect(middle.end - middle.start).toBeLessThanOrEqual(16)
-    expect(middle.offset).toBe(middle.start * 48)
-    expect(middle.start).toBeLessThanOrEqual(500)
-    expect(middle.end).toBeGreaterThan(500)
-    const bottom = sliceWindow(1000, 48_000 - 384, 384, 48)
-    expect(bottom.end).toBe(1000)
-    expect(bottom.end - bottom.start).toBeLessThanOrEqual(16)
-  })
-
-  it('handles an empty list and a scroll position past the end', () => {
-    expect(sliceWindow(0, 0, 384, 48)).toEqual({ start: 0, end: 0, offset: 0, height: 0 })
-    const past = sliceWindow(10, 99_999, 384, 48)
-    expect(past.start).toBeLessThanOrEqual(past.end)
-    expect(past.end).toBe(10)
-    expect(sliceWindow(10, -50, 384, 48).start).toBe(0)
   })
 })

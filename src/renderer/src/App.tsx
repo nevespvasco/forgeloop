@@ -14,7 +14,7 @@ import { CommandPalette } from '@/features/palette/CommandPalette'
 import { useStaticCommands } from '@/features/palette/commands'
 import { ShortcutsDialog } from '@/features/palette/ShortcutsDialog'
 import { SettingsPage } from '@/features/settings/SettingsPage'
-import { Sidebar } from '@/features/shell/Sidebar'
+import { AppFrame } from '@/features/shell/AppFrame'
 import { useGlobalHotkeys } from '@/features/shell/useGlobalHotkeys'
 import { ProjectsPage } from '@/features/projects/ProjectsPage'
 import { TemplateEditorPage } from '@/features/templates/TemplateEditorPage'
@@ -79,7 +79,6 @@ function useMenuCommands(): void {
 
 export function App() {
   const route = useRoute()
-  const collapsed = useUi((s) => s.sidebarCollapsed)
   const awaiting = useAwaitingCount()
   useApplyAppearance()
   useGlobalHotkeys(route)
@@ -109,7 +108,7 @@ export function App() {
   }, [awaiting])
 
   const routeKey = route.page === 'factory' ? `factory/${route.id}` : route.page
-  const mainRef = useRef<HTMLElement>(null)
+  const mainRef = useRef<HTMLDivElement>(null)
   const firstRoute = useRef(true)
   useEffect(() => {
     // Not on first paint: startup should not animate, only navigation.
@@ -121,14 +120,15 @@ export function App() {
   }, [routeKey])
 
   return (
-    <div className={`app${collapsed ? ' app--collapsed' : ''}`}>
+    <>
       <a className="skip-link" href="#main">Skip to content</a>
-      <Sidebar />
-      <main ref={mainRef} id="main" className="main" tabIndex={-1}>
-        <ErrorBoundary resetKey={routeKey}>
-          <Page route={route} />
-        </ErrorBoundary>
-      </main>
+      <AppFrame>
+        <div ref={mainRef} id="main" className="main" tabIndex={-1}>
+          <ErrorBoundary resetKey={routeKey}>
+            <Page route={route} />
+          </ErrorBoundary>
+        </div>
+      </AppFrame>
       <CommandPalette />
       <ShortcutsDialog />
       <NewFactoryHost />
@@ -136,6 +136,6 @@ export function App() {
       <CopyToProjectDialog />
       <ArchivedDialog />
       <Toasts />
-    </div>
+    </>
   )
 }

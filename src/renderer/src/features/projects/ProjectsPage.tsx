@@ -56,7 +56,6 @@ export function ProjectsPage({ id, tab }: { id?: string; tab?: ProjectTab }) {
     <div className="page">
       <PageHeader
         title="Projects"
-        subtitle="A project is a folder you work in. Its factories share its files and settings."
         actions={projects.length > 0 ? <Button variant="primary" icon="plus" onClick={() => void add()}>Add project…</Button> : undefined}
       />
       <div className="page__inner">
