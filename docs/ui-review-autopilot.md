@@ -69,10 +69,10 @@ in another.
 ## 3. Navigation
 
 ```
-Top bar (every screen, every width): what the app is doing · N need you · Search · Pause / Resume autonomy
-Sidebar: Work · Projects · Usage · Settings                         footer: the other app
+Top bar (every screen, every width): what the app is doing · N need you · the other app · Pause / Resume autonomy
+Sidebar: Search · Work · Projects · Usage · Settings
 
-Work ──────── task ── Overview · Steps · Cost and log
+Work ──────── task ── Overview · Diagram and log · Cost
 Projects ──── project ── Tasks · Branches and merge · Environment · Limits · Advanced
 Usage
 Settings ──── Providers · Integrations · General
@@ -91,8 +91,8 @@ whole reason, and the one action it needs (*Resume*, *Open pull request*); the r
 the list and every count; a reason it does not know goes to Needs you. A project filter appears with a second project. Until a project works by itself, the screen shows *Get started*: provider, GitHub, task tool, project, setup, switch on, each with its button.
 
 **Task page.** *What is happening and what do I do?* The state, the whole reason and its action come first. *Stop* is always in the header and asks,
-saying what it does. Overview has the steps as a readable list, then what was tried, the size and the heads-ups. The drawing with its timeline is under
-Steps; cost, model context and events are under Cost and log.
+saying what it does. Overview has the steps as a readable list, then what was tried, the size and the heads-ups. The drawing, its timeline and the
+events are under Diagram and log; cost and model context are under Cost.
 
 **Projects.** *Which projects run by themselves?* A list, one primary action (*Add a project*). A project's page has the autonomy switch, one list
 of what is left (each line goes to its place), five tabs and a save bar that says when there is something to save. The switch never saves the form.
@@ -106,8 +106,8 @@ of what is left (each line goes to its place), five tabs and a save bar that say
 | Limits | tasks at once, helpers per task, allowance kept back, fix attempts, usage heads-ups |
 | Advanced | how work is checked, retry after a failed run, skills, experiments, how a task runs |
 
-**Usage.** *Am I near a limit, and where did it go?* Limits first, then one line of totals with the trend, then projects and the costliest tasks,
-then days. Tokens stand in when nothing has a price, and the screen says why.
+**Usage.** *Am I near a limit, and where did it go?* Limits first, then one line of totals with the trend, then projects (day by day in a
+named fold), the costliest tasks, and how the work went. Tokens stand in when nothing has a price, and the screen says why.
 
 **Settings.** Providers (one row shape: state, key, model, test; ⋯ for the rest), Integrations (plain rows with a state and *Set up*; opening one never
 switches it on; code quality is one of them), General (size, computer check, updates, data folder, erase).
@@ -130,20 +130,20 @@ switches it on; code quality is one of them), General (size, computer check, upd
 
 Checked again at the end, by meaning where a text was shortened.
 
-- [ ] Pause and resume autonomy on every screen, at every width.
-- [ ] Every `row.reason` in full, as plain text (it is hostile input: never Markdown, never a link).
-- [ ] Merging without an approval: what the app checks instead, that GitHub does not let you approve your own pull request, and that a review rule on the integration branch must be off.
-- [ ] With approval: a person approves the latest commit; you cannot approve your own.
-- [ ] The app never changes, pushes to or merges into a production branch, and only reads production.
-- [ ] Trial says what it would merge and merges nothing.
-- [ ] Environment: names are read, never values; what looks like production is not copied; own values are kept in the keychain and not shown again; what is missing.
-- [ ] The app's command runs without a shell, on this computer only; arguments after a listed test script are not checked.
-- [ ] In a vault only the status line changes; new notes have no status and no assignee.
-- [ ] Fix attempts and a second failure block the task; heads-ups never stop anything.
-- [ ] Without TypeSafe every task counts as large and a review comment blocks the merge.
-- [ ] GitHub: permissions the token needs, that the CLI login reaches every repository, that following checks is required.
-- [ ] Nothing is sent until an integration is on. The code quality server runs only after a press, downloads about 1 GB, and nothing leaves the computer.
-- [ ] The keyring warning, also where a key is typed.
-- [ ] Removing a key, a provider, a vault or a project, and erasing everything, say what stops working and what stays.
-- [ ] A note to a task cannot skip a check. A bigger size costs more. The two "stopped early" explanations.
-- [ ] Every `api.*` method called before is still called, or its absence is explained in ADR-0178.
+- [x] Pause and resume autonomy on every screen, at every width.
+- [x] Every `row.reason` in full, as plain text (it is hostile input: never Markdown, never a link).
+- [x] Merging without an approval: what the app checks instead, that GitHub does not let you approve your own pull request, and that a review rule on the integration branch must be off.
+- [x] With approval: a person approves the latest commit; you cannot approve your own.
+- [x] The app never changes, pushes to or merges into a production branch, and only reads production.
+- [x] Trial says what it would merge and merges nothing.
+- [x] Environment: names are read, never values; what looks like production is not copied; own values are kept in the keychain and not shown again; what is missing.
+- [x] The app's command runs without a shell, on this computer only; arguments after a listed test script are not checked.
+- [x] In a vault only the status line changes; new notes have no status and no assignee.
+- [x] Fix attempts and a second failure block the task; heads-ups never stop anything.
+- [x] Without TypeSafe every task counts as large and a review comment blocks the merge.
+- [x] GitHub: permissions the token needs, that the CLI login reaches every repository, that following checks is required.
+- [x] Nothing is sent until an integration is on. The code quality server runs only after a press, downloads about 1 GB, and nothing leaves the computer.
+- [x] The keyring warning, also where a key is typed.
+- [x] Removing a key, a provider, a vault or a project, and erasing everything, say what stops working and what stays.
+- [x] A note to a task cannot skip a check. A bigger size costs more. The two "stopped early" explanations.
+- [x] Every `api.*` method called before is still called, or its absence is explained in ADR-0178.

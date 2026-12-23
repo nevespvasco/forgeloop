@@ -24,7 +24,7 @@ const GROUPS: { title: string; hint?: string; entries: Entry[] }[] = [
     ]
   }
 ]
-const TYPESAFE: Entry = { id: 'typesafe', label: 'TypeSafe', why: 'Sizes tasks and reads review comments. Without it every task counts as large.' }
+const TYPESAFE: Entry = { id: 'typesafe', label: 'TypeSafe', why: 'Sizes tasks and reads review comments. Without it every task counts as large, and a review comment holds the merge.' }
 const ENTRIES = [...GROUPS.flatMap((g) => g.entries), TYPESAFE]
 
 /** GitHub's "new fine-grained token" page with the name and what Autopilot needs filled in (it opens, checks, reads logs and merges). */
