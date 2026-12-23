@@ -100,6 +100,7 @@ export function UsagePage() {
       </PageHeader>
 
       <div className="page__body usage__body">
+        <p className="usage__note">Read from the runs kept here. Nothing leaves this machine.</p>
         {error && !data ? <ErrorState title="Could not load usage" message={error} onRetry={reload} /> : null}
         {loading && !data ? <SkeletonBlock rows={8} label="Loading usage" /> : null}
         {empty ? (

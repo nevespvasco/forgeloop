@@ -52,6 +52,8 @@
   display: none;
 }
 .main {
+  /* The kit's shell sets 14 fixed pixels, which would not follow the interface size. */
+  font-size: var(--text-md);
   display: flex;
   flex-direction: column;
   height: 100%;

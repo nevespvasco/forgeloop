@@ -1003,6 +1003,10 @@ try {
   await page.evaluate(() => (location.hash = '#/usage'))
   await page.getByText('5-hour window').first().waitFor({ timeout: 5000 })
   await page.getByText('16% used').first().waitFor({ timeout: 5000 })
+  // The provider was switched on behind the page's back (over the bridge), so the list is read again before its row is checked.
+  await page.evaluate(() => (location.hash = '#/settings/providers'))
+  await page.reload()
+  await page.getByRole('button', { name: /^Claude.*5-hour window.*16% used/ }).waitFor({ timeout: 10000 })
   await shot('09d-allowance')
   await api('factories.delete', subscribed.id)
   await api('providers.save', { ...claudePlain, enabled: false })

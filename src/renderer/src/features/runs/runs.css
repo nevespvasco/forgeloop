@@ -511,9 +511,11 @@
   border-radius: 0;
   box-shadow: none;
 }
-/* The viewer keeps 47rem and scrolls; it still reads well in a pane narrower than that. */
-.run-timeline > div {
-  min-width: 34rem;
+/* The viewer keeps 47rem and scrolls; it still fits a pane a little narrower than that, but no less. */
+@container (min-width: 40rem) {
+  .run-timeline > div {
+    min-width: 0;
+  }
 }
 
 /* ---------- Follow-ups the agent proposed (ADR-0084) ---------- */

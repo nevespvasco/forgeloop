@@ -37,6 +37,10 @@ consequences sat in a tooltip, and one page (Work) that did four jobs.
   *Select* button, and hold *Archived*. Pinned factories (or the last ones changed) stay in the sidebar.
 * **Usage limits.** The sidebar shows the figure closest to its limit at the end of the *Usage* row, in the warning colour when it is close or used up.
   The whole list, with reset times, is on the *Usage* page.
+* **The kit's whole screens are still not mounted** (ADR-0091), looked at again for this change. The inbox board brings its own toolbar and a panel with
+  *Approve* and *Reject* that shows neither the command nor what an answer does, so the board is now plain columns of the app's own runs. The run screen
+  plays a script on its own clock and has no loops, parallel steps or questions. The usage and home screens have fixed figures and menus this app has
+  no data for. Their layout is what the pages follow; the parts come from the kit where one takes real data.
 * Choosing another row never drops typed text: the panel stays in the page, or the app asks first.
 
 ## Consequences
