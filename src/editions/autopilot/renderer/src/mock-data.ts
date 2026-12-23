@@ -269,7 +269,7 @@ function summaryOf(run: Run, projectId: string): UsageRun {
   return { id: run.id, startedAt: run.startedAt, usage: run.usage, trigger: run.trigger, projectId, ...(run.requestId ? { requestId: run.requestId } : {}), ...(run.origin ? { origin: run.origin } : {}) }
 }
 
-type PlannedStep = { id: string; title: string; kind: string; steps?: PlannedStep[] }
+type PlannedStep = { id: string; title: string; kind: string; verifies?: string; steps?: PlannedStep[] }
 
 /** The slices a large task of the mock is cut into (ADR-0133). */
 const MOCK_SLICES = ['Data model and migration', 'Core logic with its tests', 'API surface and validation', 'Docs and the last edge cases']
