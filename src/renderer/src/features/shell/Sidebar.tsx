@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { AppNav, Badge, type AppNavItem, type AppNavSection } from 'aifactory-ui'
+import { AppNav, type AppNavItem, type AppNavSection } from 'aifactory-ui'
 import { Button, IconButton } from '@/components/Button'
 import { Icon } from '@/components/Icon'
 import { Kbd } from '@/components/Kbd'
@@ -41,11 +41,13 @@ export function Sidebar() {
   const item = (page: NavPage): AppNavItem | null => {
     const entry = PAGE_SHORTCUTS.find((p) => p.route.page === page)
     if (!entry) return null
+    const waiting = page === 'needs-you' && awaiting > 0
     return {
       id: page,
-      label: entry.label,
-      icon: <Icon name={entry.icon} size={18} />,
-      trailing: page === 'needs-you' && awaiting > 0 ? <Badge shape="count" variant="accent" aria-label={`${awaiting} waiting for you`}>{awaiting}</Badge> : undefined
+      // The collapsed sidebar has no room for the count: the name says it and the icon carries a dot.
+      label: waiting && collapsed ? `${entry.label}: ${awaiting} waiting` : entry.label,
+      icon: <span className={waiting && collapsed ? 'sidebar__icon sidebar__icon--waiting' : 'sidebar__icon'}><Icon name={entry.icon} size={18} /></span>,
+      trailing: waiting ? <span className="sidebar__count" aria-label={`${awaiting} waiting for you`}>{awaiting}</span> : undefined
     }
   }
   const section = (id: string, pages: readonly NavPage[], label?: string): AppNavSection => ({

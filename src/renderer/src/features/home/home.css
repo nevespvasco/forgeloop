@@ -26,15 +26,6 @@
   margin-bottom: var(--space-6);
   text-align: center;
 }
-.home__mark {
-  display: grid;
-  place-items: center;
-  width: 2.625rem;
-  height: 2.625rem;
-  color: var(--accent);
-  background: var(--accent-soft);
-  border-radius: var(--radius-lg);
-}
 .home__title {
   font-size: var(--text-xl);
   font-weight: 600;
@@ -107,6 +98,8 @@
   align-self: stretch;
 }
 .home-proposal {
+  display: flex;
+  flex-direction: column;
   gap: var(--space-3);
 }
 .home-proposal--older {
@@ -123,7 +116,6 @@
   font-weight: 600;
 }
 .home-proposal__description {
-  margin-top: var(--space-1);
   color: var(--text-muted);
 }
 .home-proposal__facts {
@@ -166,16 +158,6 @@
   color: var(--text-muted);
   font-size: var(--text-xs);
 }
-.home-proposal__actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-.home-proposal__hint {
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-}
 
 /* The kit's plan fills the draft card. */
 .home-plan {
@@ -183,19 +165,14 @@
   max-width: none;
 }
 
-/* Below the conversation: what needs you, recent runs and recent factories (ADR-0082). */
-.home__below {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-6);
+/* What waits sits above the question, the last runs under the examples. */
+.home__inner > .home-panel {
   width: 100%;
-  margin-top: var(--space-6);
-  text-align: start;
+  margin-top: var(--space-8);
 }
-.home__panels {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
-  gap: var(--space-3);
+.home__inner > .home-panel:first-child,
+.home__inner > .onboarding + .home-panel {
+  margin: 0 0 var(--space-8);
 }
 .home-panel {
   display: flex;
@@ -249,8 +226,8 @@
   gap: var(--space-2);
   font-size: var(--text-xs);
 }
-.home-section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
+
+/* The kit shows a step's grip and its remove button on hover only; here they are always there (ADR-0177). */
+.home-plan [class*='group/row'] > [class*='opacity-0'][class*='group-hover/row'] {
+  opacity: 1;
 }

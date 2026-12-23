@@ -23,6 +23,7 @@ import './needs.css'
 /** One waiting step. Its line opens in place onto the same panel, and so the same approval, as the run's own page. */
 function WaitingItem({ decision, open, onToggle, now }: { decision: Decision; open: boolean; onToggle(): void; now: number }) {
   const id = useId()
+  const waited = waitedFor(decision.since, now)
   return (
     <Card as="li" className={`needs-item${open ? ' needs-item--open' : ''}`}>
       <div className="needs-item__head">
@@ -30,7 +31,7 @@ function WaitingItem({ decision, open, onToggle, now }: { decision: Decision; op
           <Icon name="chevronRight" size={16} className="needs-item__chevron" />
           <span className="needs-item__text">
             <span className="needs-item__title truncate">{gateLabel(decision.step, decision.gate)}</span>
-            <span className="needs-item__where truncate">{decision.factoryName} · {decision.step.title} · waiting {waitedFor(decision.since, now)}</span>
+            <span className="needs-item__where truncate">{decision.factoryName} · {decision.step.title} · {waited === 'just now' ? waited : `waiting ${waited}`}</span>
           </span>
         </button>
         <Button size="sm" variant="ghost" onClick={() => openRun(decision.factoryId, decision.runId)}>Open run</Button>

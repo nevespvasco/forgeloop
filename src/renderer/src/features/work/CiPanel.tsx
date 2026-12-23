@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { CiWatchView, PrRef } from '@shared/domain'
 import { api } from '@/api'
 import { Badge } from '@/components/Badge'
@@ -17,10 +17,13 @@ import { Callout } from '@/components/Callout'
 
 const REFRESH_MS = 15_000
 
+/** Said beside the button that starts it: it is a real run, and may make the factory it needs. */
+const DESCRIPTION_RUN = 'This starts a run of the “Refresh the PR description” factory, which is made if you have none. You preview the text first, and what people wrote is never changed.'
+
 /** Starts the description run: finds the user's "Refresh the PR description" factory, or makes one from the template. */
 async function startDescriptionRun(pr: PrRef): Promise<void> {
   const factories = await api.factories.list()
-  const existing = factories.find((f) => f.templateId === 'pr-description-sync')
+  const existing = factories.find((f) => f.templateId === 'pr-description-sync' && f.archivedAt === undefined)
   // A new one goes into the first project (every factory belongs to one, ADR-0046); the user can copy it to another.
   const project = existing ? undefined : (await api.projects.list()).find((p) => p.archivedAt === undefined)
   if (!existing && !project) throw new Error('Add a project first: every factory belongs to one.')
@@ -44,7 +47,8 @@ export function CiPanel({ pr, fallbackCi }: { pr: PrRef; fallbackCi: keyof typeo
   const github = settings?.integrations.github
   const watchOn = github?.ci?.watch ?? false
   const autoFixOn = github?.ci?.autoFix ?? false
-  const factories = useCatalog((s) => s.factories.data)
+  const all = useCatalog((s) => s.factories.data)
+  const factories = useMemo(() => all.filter((f) => f.archivedAt === undefined), [all])
   const factoriesState = useCatalog((s) => s.factories.state)
   const loadFactories = useCatalog((s) => s.loadFactories)
   useEffect(() => {
@@ -113,7 +117,7 @@ export function CiPanel({ pr, fallbackCi }: { pr: PrRef; fallbackCi: keyof typeo
 
       {!watchOn && !watch ? (
         <p className="faint">
-          Following checks is off. It polls GitHub while the app is open, only for pull requests you choose.{' '}
+          To follow these checks, let the app ask GitHub about them while it is open.{' '}
           <button type="button" className="link-button" onClick={() => navigate({ page: 'settings', section: 'integrations' })}>Turn it on in Settings</button>
         </p>
       ) : null}
@@ -150,11 +154,11 @@ The last check of GitHub failed: {view.error}. It will be tried again.
               label="Propose a fix when checks fail"
               description={
                 autoFixOn
-                  ? `Starts one run per failing commit and waits for your approval before anything is applied. ${fixSummary(watch)}.`
-                  : 'Automatic fixing is off in Settings → Integrations. Nothing starts by itself.'
+                  ? `One run per failing commit. It waits for your approval before anything is applied. ${fixSummary(watch)}.`
+                  : <>Fixing is off for the whole app. <button type="button" className="link-button" onClick={() => navigate({ page: 'settings', section: 'integrations' })}>Turn it on in Settings</button></>
               }
             />
-            <Field label="Fix with" hint="The factory that proposes the fix. Chosen for this pull request; nothing is inferred.">
+            <Field label="Fix with">
               {(id) => (
                 <Select
                   id={id}
@@ -181,13 +185,13 @@ The last check of GitHub failed: {view.error}. It will be tried again.
           {view?.descriptionStale ? (
             <Callout tone="warning" role="status" icon={<Icon name="alert" size={16} />}>
                 The AI-written part of the description was written for an earlier commit ({shortSha(status.descriptionSha ?? watch.describedAtSha)}); the branch is now at {shortSha(status.headSha)}.{' '}
-                <button type="button" className="link-button" disabled={busy === 'describe'} onClick={() => void run('describe', () => startDescriptionRun(pr))}>Draft a new one</button>. You preview it before anything changes, and only that section is edited.
+                <button type="button" className="link-button" disabled={busy === 'describe'} onClick={() => void run('describe', () => startDescriptionRun(pr))}>Draft a new one</button>. {DESCRIPTION_RUN}
               
 </Callout>
           ) : !status.hasAiSection ? (
             <p className="faint">
               The description has no AI section.{' '}
-              <button type="button" className="link-button" disabled={busy === 'describe'} onClick={() => void run('describe', () => startDescriptionRun(pr))}>Draft one</button>; you preview it first, and what people wrote is never changed.
+              <button type="button" className="link-button" disabled={busy === 'describe'} onClick={() => void run('describe', () => startDescriptionRun(pr))}>Draft one</button>. {DESCRIPTION_RUN}
             </p>
           ) : (
             <p className="faint">The AI section of the description is up to date.</p>

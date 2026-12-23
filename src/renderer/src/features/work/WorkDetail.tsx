@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import type { WorkItemDetail, WorkItemRef } from '@shared/domain'
 import { workItemKey, workItemLabel } from '@shared/work'
 import { api } from '@/api'
@@ -11,10 +11,10 @@ import { Icon } from '@/components/Icon'
 import { Markdown } from '@/components/Markdown'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { errorMessage } from '@/lib/errors'
-import { formatBytes, formatCount, formatRelative } from '@/lib/format'
+import { formatCount, formatRelative } from '@/lib/format'
 import { useAsync } from '@/lib/hooks'
 import { navigate } from '@/lib/router'
-import { CI_BADGE, prRefOf } from '@/lib/ci'
+import { prRefOf } from '@/lib/ci'
 import { stepsReadVariable } from '@/lib/steps'
 import { CiPanel } from './CiPanel'
 import { defaultFactoryId, defaultTask, runRequestId, tokenEstimateLabel, workStateTone } from '@/lib/work'
@@ -26,7 +26,8 @@ import { Callout } from '@/components/Callout'
 
 /** Choose a factory and a one-line task, then start a run that knows which item it is about. */
 function RunOnItem({ detail }: { detail: WorkItemDetail }) {
-  const factories = useCatalog((s) => s.factories.data)
+  const all = useCatalog((s) => s.factories.data)
+  const factories = useMemo(() => all.filter((f) => f.archivedAt === undefined), [all])
   const { item } = detail
   const [factoryId, setFactoryId] = useState(() => defaultFactoryId(item.ref, factories) ?? '')
   const readsItem = stepsReadVariable(factories.find((f) => f.id === factoryId)?.steps ?? [], 'item')
@@ -56,7 +57,7 @@ function RunOnItem({ detail }: { detail: WorkItemDetail }) {
     return (
       <Card as="section" className="work-run" aria-labelledby="work-run-heading">
         <h3 id="work-run-heading" className="work-run__heading">Run a factory on this</h3>
-        <p className="muted">You have no factories yet. The “Review a pull request” and “Work on an issue” templates are made for this.</p>
+        <p className="muted">You have no factories yet. Two templates are made for this: “Review a pull request” and “Work on an issue”.</p>
         <Button variant="primary" icon="grid" onClick={() => navigate({ page: 'templates' })}>Browse templates</Button>
       </Card>
     )
@@ -77,8 +78,8 @@ function RunOnItem({ detail }: { detail: WorkItemDetail }) {
           label="Task"
           hint={
             readsItem
-              ? 'The factory also receives the whole item (its text and comments).'
-              : 'This factory does not read the item: only the task line below is sent. Pick another factory, or add {{item}} to one of its prompts.'
+              ? 'Sent together with the item: its text and comments.'
+              : 'This factory only gets this line, not the item. Pick another one, or add {{item}} to one of its prompts.'
           }
         >
           {(id) => (
@@ -107,13 +108,11 @@ function RunOnItem({ detail }: { detail: WorkItemDetail }) {
 function Facts({ detail }: { detail: WorkItemDetail }) {
   const { pr } = detail
   if (!pr) return null
-  const ci = CI_BADGE[pr.ci]
   return (
     <dl className="work-facts" aria-label="Pull request">
       <div><dt>Branches</dt><dd className="mono">{pr.base} ← {pr.head}</dd></div>
       <div><dt>Changes</dt><dd className="mono">{pr.changedFiles} {pr.changedFiles === 1 ? 'file' : 'files'} · <span className="work-facts__add">+{formatCount(pr.additions)}</span> <span className="work-facts__del">−{formatCount(pr.deletions)}</span></dd></div>
-      <div><dt>Checks</dt><dd><Badge tone={ci.tone}>{ci.label}</Badge></dd></div>
-      <div><dt>Diff</dt><dd className="mono">{formatBytes(new TextEncoder().encode(pr.diff).length)}{pr.diffTruncated ? ' (cut to fit)' : ''}</dd></div>
+      {pr.diffTruncated ? <div><dt>Diff</dt><dd>Cut to fit: the model does not get all of it</dd></div> : null}
     </dl>
   )
 }
@@ -178,14 +177,14 @@ export function WorkDetail({ itemRef, onBack }: Props) {
           ) : null}
 
           <details className="work-section">
-            <summary>What the model receives as {'{{item}}'} <span className="faint">{tokenEstimateLabel(detail.text.length)}</span></summary>
+            <summary>What the model reads <span className="faint">{tokenEstimateLabel(detail.text.length)}</span></summary>
             {detail.truncated ? (
               <Callout tone="warning" role="note" icon={<Icon name="alert" size={16} />}>
 This item is long, so the text was cut to fit. The rest is not sent to the model.
 </Callout>
             ) : null}
             <div className="work-text__bar">
-              <span className="faint">Comments and descriptions are written by other people. A factory treats them as data, but read them before approving anything it proposes.</span>
+              <span className="faint">Other people wrote this text. Read it before you approve anything a run proposes from it.</span>
               <CopyButton text={detail.text} label="Copy text" />
             </div>
             <pre className="work-text" tabIndex={0} aria-label="Text sent to the model">{detail.text}</pre>

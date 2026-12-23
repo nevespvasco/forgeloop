@@ -48,7 +48,7 @@ This page keeps what they agreed on, what was decided where they did not, and th
 ## 2. Navigation
 
 ```
-Forgeloop                                [collapse]
+Forgeloop      [open Autopilot]          [collapse]
 [ + New factory ]
 [ Search                        Ctrl K ]
 Home          describe a task, get a factory
@@ -60,7 +60,7 @@ LIBRARY       Projects · Templates · Memory · Usage
 FACTORIES     pinned, then by project (⋯ always visible)
 Usage limits  one line, opens to the details
 Finish setup  only while a check fails
-Settings · Open Forgeloop Autopilot
+Settings
 ```
 
 * **Work was split.** *Needs you* is a page of its own with the badge. *Work* is only the inbox. The board is a view of *History*.

@@ -8,26 +8,24 @@ import { Badge, StatusPill } from '@/components/Badge'
 import { Button } from '@/components/Button'
 import { Card } from '@/components/Card'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
-import { Icon } from '@/components/Icon'
 import { Link } from '@/components/Link'
 import { KindGlyph } from '@/components/KindGlyph'
 import { ThinkingIndicator } from '@/components/ThinkingIndicator'
 import { pendingDecisions } from '@/lib/decisions'
 import { errorMessage } from '@/lib/errors'
-import { factoryState } from '@/lib/factoryBoard'
 import { formatRelative, pluralize } from '@/lib/format'
 import { useAsync, useDocumentTitle } from '@/lib/hooks'
 import { composeBrief, factoryFromProposal, latestProposal, proposalName, userRequests, type ChatTurn } from '@/lib/homeChat'
 import { createStep, KIND_META } from '@/lib/steps'
-import { applyPlanEdits, toPlanSteps, type KitPlanStep } from '@/kit/plan'
-import { FactoryCard, useLastRuns, useSchedules } from '@/features/factories/list/FactoryCard'
+import { applyPlanEdits, toPlanSteps } from '@/kit/plan'
 import { OnboardingCard } from '@/features/factories/list/OnboardingCard'
+import { addProjectFromFolder } from '@/features/projects/projectActions'
+import { gateLabel } from '@/features/runs/GatePanel'
 import { openFactory } from '@/features/factories/newFactory'
 import { isProviderUsable, useCatalog } from '@/state/catalog'
 import { hasProviderFailure, useDoctor } from '@/state/doctor'
 import { useLiveSummaries, useRuns } from '@/state/runs'
 import { toast } from '@/state/toasts'
-import { useUi } from '@/state/ui'
 import { rememberProject, rememberedProject, useComposerSeed } from './homeProject'
 import './home.css'
 import '@/features/factories/list/list.css'
@@ -35,8 +33,7 @@ import '@/features/factories/list/list.css'
 const EXAMPLES = [
   'Review every pull request for security issues and leave the findings as a comment',
   'Fix the failing tests one at a time, with a review after each fix',
-  'Write release notes from the pull requests merged since the last tag',
-  'Add an API endpoint with input validation and tests'
+  'Write release notes from the pull requests merged since the last tag'
 ]
 
 const THINKING = ['Reading what you asked', 'Choosing the steps', 'Picking a model for each step', 'Checking which skills fit']
@@ -46,7 +43,7 @@ const THINKING = ['Reading what you asked', 'Choosing the steps', 'Picking a mod
  * message changes the draft, and the planner answers with the whole factory again. Nothing is saved until "Create factory";
  * the conversation lives as long as the page.
  */
-function DraftChat({ below }: { below: ReactNode }) {
+function DraftChat({ above, below }: { above: ReactNode; below: ReactNode }) {
   const projects = useCatalog((s) => s.projects.data)
   const projectsState = useCatalog((s) => s.projects.state)
   const factories = useCatalog((s) => s.factories.data)
@@ -155,8 +152,8 @@ function DraftChat({ below }: { below: ReactNode }) {
     return (
       <div className="page home">
         <div className="home__inner home__inner--center">
-          <EmptyState icon="folder" title="Add a project to start" description="A factory works in a project folder: its files are what the steps read and change.">
-            <Button variant="primary" icon="plus" onClick={() => useUi.getState().setNewFactoryOpen(true)}>Add a project folder…</Button>
+          <EmptyState icon="folder" title="Add a project to start" description="A factory works in a project folder: the steps read and change its files.">
+            <Button variant="primary" icon="plus" onClick={() => void addProjectFromFolder()}>Add project…</Button>
           </EmptyState>
         </div>
       </div>
@@ -164,8 +161,9 @@ function DraftChat({ below }: { below: ReactNode }) {
   }
 
   const current = latestProposal(turns)
+  const last = turns.at(-1)
   // The kit names the text field by `labels.message`; keep the name the visible hint has always given it.
-  const composerHint = turns.length === 0 ? 'Describe what the factory should do…' : 'Ask for a change: add a step, drop one, use a cheaper model…'
+  const composerHint = turns.length === 0 ? 'Describe what the factory should do…' : 'Ask for a change…'
   const composer = (
     <ChatComposer
       className="home-composer"
@@ -177,27 +175,27 @@ function DraftChat({ below }: { below: ReactNode }) {
       size={turns.length === 0 ? 'default' : 'compact'}
       placeholder={composerHint}
       labels={{ message: composerHint }}
-      modes={openProjects.map((p) => ({ value: p.id, label: p.name, description: p.path }))}
-      mode={project.id}
-      onModeChange={setProjectId}
+      // The draft was made for one project's files and skills, so the project is chosen before the first message only.
+      {...(turns.length === 0
+        ? { modes: openProjects.map((p) => ({ value: p.id, label: p.name, description: p.path })), mode: project.id, onModeChange: setProjectId }
+        : {})}
     />
   )
 
   return (
     <div className="page home">
       <div className={`home__inner${turns.length === 0 ? ' home__inner--center' : ''}`}>
+        {turns.length === 0 ? above : null}
         {turns.length === 0 ? (
           <header className="home__hello">
-            <span className="home__mark" aria-hidden="true"><Icon name="sparkles" size={20} /></span>
             <h1 className="home__title">What should a factory do?</h1>
-            <p className="home__lead">
-              Describe the work. Forgeloop drafts the steps, you change them by replying, and nothing is saved until you create it.
-            </p>
+            <p className="home__lead">Describe the work and get a draft of the steps. Nothing is saved until you create it.</p>
           </header>
         ) : (
           <div className="home__bar">
             <span className="home__bar-title">Drafting in <strong>{project.name}</strong></span>
-            <Button variant="ghost" size="sm" icon="refresh" onClick={startOver}>Start over</Button>
+            {/* A finished draft has its own Start over beside Create. */}
+            {last?.role === 'assistant' && last.kind === 'proposal' ? null : <Button variant="ghost" size="sm" icon="refresh" onClick={startOver}>Start over</Button>}
           </div>
         )}
 
@@ -266,25 +264,26 @@ function Panel({ title, to, action, children }: { title: string; to?: Parameters
   )
 }
 
+const NEEDS_SHOWN = 3
+
+/** Only when something waits: an empty box would say there is nothing to do. */
 function NeedsYou() {
   const live = useRuns((s) => s.live)
-  const decisions = useMemo(() => pendingDecisions(live).slice(0, 4), [live])
+  const decisions = useMemo(() => pendingDecisions(live), [live])
+  if (decisions.length === 0) return null
+  const more = decisions.length - NEEDS_SHOWN
   return (
-    <Panel title="Needs you" to={{ page: 'needs-you' }} action="Open decisions">
-      {decisions.length === 0 ? (
-        <p className="muted home-panel__empty">Nothing is waiting for you.</p>
-      ) : (
-        <ul className="home-list">
-          {decisions.map((d) => (
-            <li key={d.key}>
-              <Link to={{ page: 'needs-you' }} className="home-list__row">
-                <span className="truncate"><strong>{d.factoryName}</strong> <span className="muted">· {d.step.title}</span></span>
-                <time className="faint" dateTime={new Date(d.since).toISOString()}>{formatRelative(d.since)}</time>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
+    <Panel title="Needs you" to={{ page: 'needs-you' }} action={more > 0 ? `See all ${decisions.length}` : 'Answer'}>
+      <ul className="home-list">
+        {decisions.slice(0, NEEDS_SHOWN).map((d) => (
+          <li key={d.key}>
+            <Link to={{ page: 'needs-you' }} className="home-list__row">
+              <span className="truncate"><strong>{gateLabel(d.step, d.gate)}</strong> <span className="muted">· {d.factoryName}</span></span>
+              <time className="faint" dateTime={new Date(d.since).toISOString()}>{formatRelative(d.since)}</time>
+            </Link>
+          </li>
+        ))}
+      </ul>
     </Panel>
   )
 }
@@ -297,16 +296,16 @@ function RecentRuns() {
   const rows = useMemo(() => {
     const byId = new Map((data ?? []).map((r) => [r.id, r]))
     for (const run of Object.values(live)) byId.set(run.id, run)
-    return [...byId.values()].sort((a, b) => b.startedAt - a.startedAt).slice(0, 6)
+    // A run that waits is already in "Needs you".
+    return [...byId.values()].filter((r) => r.status !== 'awaiting-approval').sort((a, b) => b.startedAt - a.startedAt).slice(0, 5)
   }, [data, live])
+  if (data !== undefined && rows.length === 0) return null
   return (
-    <Panel title="Recent runs" to={{ page: 'history' }} action="History">
+    <Panel title="Recent runs" to={{ page: 'history' }} action="All runs">
       {error ? (
         <p className="muted home-panel__empty" role="alert">Could not load runs.</p>
       ) : data === undefined ? (
         <p className="muted home-panel__empty">Loading…</p>
-      ) : rows.length === 0 ? (
-        <p className="muted home-panel__empty">No runs yet.</p>
       ) : (
         <ul className="home-list">
           {rows.map((r) => (
@@ -326,34 +325,9 @@ function RecentRuns() {
   )
 }
 
-function RecentFactories() {
-  const all = useCatalog((s) => s.factories.data)
-  const lastRuns = useLastRuns()
-  const schedules = useSchedules()
-  const recent = useMemo(
-    () => all.filter((f) => f.archivedAt === undefined).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 6),
-    [all]
-  )
-  if (recent.length === 0) return null
-  return (
-    <section className="home-section" aria-label="Recent factories">
-      <header className="home-panel__head">
-        <h2 className="home-panel__title">Recent factories</h2>
-        <Link to={{ page: 'factories' }} className="home-panel__more">All factories</Link>
-      </header>
-      <ul className="card-grid factory-grid" aria-label="Recent factories">
-        {recent.map((factory) => {
-          const lastRun = lastRuns?.get(factory.id)
-          return <FactoryCard key={factory.id} factory={factory} state={factoryState(factory, lastRun)} lastRun={lastRun} runsKnown={lastRuns !== undefined} schedule={schedules.get(factory.id)} />
-        })}
-      </ul>
-    </section>
-  )
-}
-
 /**
- * Home: the conversation that drafts a factory (ADR-0087) and, below it, what needs you, recent runs and recent factories
- * (ADR-0082). With no usable provider the setup card takes the conversation's place: nothing could draft yet.
+ * Home: the conversation that drafts a factory (ADR-0087), what needs you above it when something does, and the last runs below
+ * (ADR-0082, ADR-0177). With no usable provider the setup card takes the conversation's place: nothing could draft yet.
  */
 export function HomePage() {
   useDocumentTitle('Home · Forgeloop')
@@ -368,37 +342,28 @@ export function HomePage() {
       ? hasProviderFailure(checks)
       : providers.state === 'ready' && !providers.data.some(isProviderUsable)
 
-  const below = (
-    <div className="home__below">
-      <div className="home__panels">
-        <NeedsYou />
-        <RecentRuns />
-      </div>
-      <RecentFactories />
-    </div>
-  )
-
   if (needsProvider) {
     return (
       <div className="page home">
         <div className="home__inner">
           <OnboardingCard />
-          {below}
+          <NeedsYou />
+          <RecentRuns />
         </div>
       </div>
     )
   }
-  return <DraftChat below={below} />
+  return <DraftChat above={<NeedsYou />} below={<RecentRuns />} />
 }
 
 function ProposalCard({ proposal, name, latest, creating, onCreate, onCancel }: { proposal: SetupProposal; name: string; latest: boolean; creating: boolean; onCreate(proposal: SetupProposal): void; onCancel(): void }) {
-  const [edited, setEdited] = useState<KitPlanStep[] | null>(null)
-  const planSteps = useMemo(() => toPlanSteps(proposal.steps, (kind) => KIND_META[kind].label), [proposal])
+    const planSteps = useMemo(() => toPlanSteps(proposal.steps, (kind) => KIND_META[kind].label), [proposal])
   if (latest) {
     return (
-      <Card className="home-proposal" aria-label={`Draft: ${name}`}>
+      // The kit's plan is the card: no second one around it.
+      <section className="home-proposal" aria-label={`Draft: ${name}`}>
+        {proposal.description ? <p className="home-proposal__description">{proposal.description}</p> : null}
         <div className="home-proposal__facts">
-          <Badge icon="layers">{pluralize(proposal.steps.length, 'step')}</Badge>
           <Badge>{proposal.modelStrategy === 'by-kind' ? 'A model per difficulty' : 'One model'}</Badge>
           {proposal.skills.map((skill) => (
             <Badge key={skill} tone="info" icon="bookmark">{skill}</Badge>
@@ -409,14 +374,12 @@ function ProposalCard({ proposal, name, latest, creating, onCreate, onCancel }: 
           title={name}
           steps={planSteps}
           phase="edit"
-          hint="Rename or reorder the steps, or reply below to change the draft."
-          onStepsChange={setEdited}
+          hint="Rename or reorder the steps here, or ask for a change below."
           onCancel={onCancel}
           onRun={(steps) => onCreate({ ...proposal, steps: applyPlanEdits(proposal.steps, steps, (title) => ({ ...createStep('generate'), title })) })}
           labels={{ run: creating ? 'Creating…' : 'Create factory', cancel: 'Start over' }}
         />
-        {edited ? null : proposal.description ? <p className="home-proposal__description">{proposal.description}</p> : null}
-      </Card>
+      </section>
     )
   }
   return (

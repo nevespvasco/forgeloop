@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { DataTable, type DataTableColumn, SearchField } from 'aifactory-ui'
+import { SearchField } from 'aifactory-ui'
 import { Callout } from '@/components/Callout'
 import type { WorkItem, WorkItemRef, WorkSource } from '@shared/domain'
 import { parseWorkItemUrl, workItemKey } from '@shared/work'
@@ -25,35 +25,38 @@ function itemIcon(ref: WorkItemRef): IconName {
   return ref.source === 'notion' || ref.source === 'obsidian' ? 'file' : ref.source === 'github' && ref.kind === 'pr' ? 'branch' : 'circle'
 }
 
-/** One reason's items as the kit's table: the title opens the item (the selected one is marked), the rest is read off the row. */
-function ItemTable({ items, selectedKey, onSelect }: { items: readonly WorkItem[]; selectedKey: string | undefined; onSelect(ref: WorkItemRef): void }) {
-  // One line per item: the title leads and shrinks, the state, labels, where it is from and when sit on its right.
-  const columns: DataTableColumn<WorkItem>[] = [
-    {
-      id: 'title',
-      header: 'Item',
-      cell: (item) => {
-        const selected = workItemKey(item.ref) === selectedKey
-        return (
-          <button type="button" className={`work-item${selected ? ' is-selected' : ''}`} data-nav-item aria-current={selected ? 'true' : undefined} onClick={() => onSelect(item.ref)}>
-            <Icon name={itemIcon(item.ref)} size={16} />
-            <span className="work-item__main">
-              <span className="work-item__title truncate" title={item.title}>{item.title}</span>
-              <span className="work-item__meta">
-                <Badge tone={workStateTone(item)}>{item.draft ? 'draft' : item.state}</Badge>
-                {item.labels.map((label) => <Badge key={label}>{label}</Badge>)}
-              </span>
-              <span className="faint work-item__where truncate">{item.container ? `${item.container} · ` : ''}{item.ref.source === 'github' ? `#${item.ref.number}` : item.ref.source === 'linear' ? item.ref.id : item.ref.source === 'obsidian' ? 'Obsidian' : 'Notion'} · {formatRelative(item.updatedAt)}</span>
-            </span>
-          </button>
-        )
-      }
-    }
-  ]
-  return <DataTable<WorkItem> className="work__table" columns={columns} rows={[...items]} getRowId={(item) => workItemKey(item.ref)} />
+function itemWhere(item: WorkItem): string {
+  const { ref } = item
+  const id = ref.source === 'github' ? `#${ref.number}` : ref.source === 'linear' ? ref.id : INTEGRATION_LABEL[ref.source]
+  return [item.container, id, formatRelative(item.updatedAt)].filter(Boolean).join(' · ')
 }
 
-/** Everything you could start a factory from: assigned issues, review requests, your pull requests, the Notion board. */
+/** The title and its state on the first line, where it is from and when on the second. Labels are in the detail. */
+function ItemList({ items, selectedKey, onSelect }: { items: readonly WorkItem[]; selectedKey: string | undefined; onSelect(ref: WorkItemRef): void }) {
+  return (
+    <ul className="work__items">
+      {items.map((item) => {
+        const selected = workItemKey(item.ref) === selectedKey
+        return (
+          <li key={workItemKey(item.ref)}>
+            <button type="button" className={`work-item${selected ? ' is-selected' : ''}`} data-nav-item aria-current={selected ? 'true' : undefined} onClick={() => onSelect(item.ref)}>
+              <Icon name={itemIcon(item.ref)} size={16} className="work-item__icon" />
+              <span className="work-item__main">
+                <span className="work-item__line">
+                  <span className="work-item__title truncate" title={item.title}>{item.title}</span>
+                  <Badge tone={workStateTone(item)}>{item.draft ? 'draft' : item.state}</Badge>
+                </span>
+                <span className="work-item__where truncate">{itemWhere(item)}</span>
+              </span>
+            </button>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+/** Everything you could start a factory from: assigned issues, review requests, your pull requests, your notes. */
 export function WorkList() {
   const split = useSplitter('inbox', { initial: listWidth(440), min: 352, max: 900 })
   const statuses = useIntegrations((s) => s.statuses)
@@ -197,7 +200,7 @@ export function WorkList() {
                 <h2 id={`work-group-${group.reason}`} className="work__group-title">
                   {group.label} <span className="work__count">{group.items.length}</span>
                 </h2>
-                <ItemTable items={group.items} selectedKey={selectedKey} onSelect={setSelected} />
+                <ItemList items={group.items} selectedKey={selectedKey} onSelect={setSelected} />
               </section>
             ))
           )}
