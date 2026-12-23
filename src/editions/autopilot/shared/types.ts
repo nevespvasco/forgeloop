@@ -254,6 +254,11 @@ export interface TaskRow {
   acceptedInherited?: CheckName[]
   /** Paused by a cause every task shares (ADR-0174), not by a person. */
   held?: boolean
+  /**
+   * What a person wrote to the task while it was stopped, cleaned and capped (`shared/steer.ts`, ADR-0129). Before there is a pull request it
+   * is kept until one opens, since every start from the beginning reads it again; with one, it waits for the next fix run, which takes it.
+   */
+  messages?: string[]
   /** Why it is blocked or paused, in words for the person. */
   reason?: string
   updatedAt: number

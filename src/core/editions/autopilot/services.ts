@@ -237,7 +237,7 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
     await giveWayToRun(row.projectId)
     // It starts from the categories the task chose, so a review that applied then applies again.
     const verification = verificationForFix(work.verification)
-    return i.manager.start(startOptions, 'autopilot', { workspace: work.workspace, ...(verification ? { verification } : {}) })
+    return i.manager.start(startOptions, 'autopilot', { workspace: work.workspace, ...(verification ? { verification } : {}), ...(row.messages?.length ? { steer: row.messages } : {}) })
   }
 
   /** A fix run for the task's pull request, with the fix factory its watch was made with. */
@@ -472,7 +472,7 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
 
     // ---- runs ----
     const runs: RunPort = {
-      async start({ projectId, config, task, size, attempt, notes, baseBranch, prerequisite, acceptedChecks }) {
+      async start({ projectId, config, task, size, attempt, notes, baseBranch, prerequisite, acceptedChecks, messages }) {
         // A moved base was checked when it was accepted; the guard runs again here, so a setup changed since cannot start on production.
         if (baseBranch) assertNotProd(baseBranch, config, 'worktree')
         const project = await projectOf(projectId)
@@ -504,7 +504,7 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
         const saved = await i.factories.save(toStoredFactory(factory))
         if (allowsProtectedChanges(task.labels)) mayChangeProtected.add(saved.id)
         try {
-          const started = await i.manager.start({ factoryId: saved.id, input: `${task.id}: ${task.title}`, origin: task.ref, requestId: taskRequestId(projectId, task.id, attempt) }, 'autopilot')
+          const started = await i.manager.start({ factoryId: saved.id, input: `${task.id}: ${task.title}`, origin: task.ref, requestId: taskRequestId(projectId, task.id, attempt) }, 'autopilot', messages?.length ? { steer: messages } : undefined)
           return { runId: started.runId }
         } catch (error) {
           // A start that is tried again every few minutes (ADR-0174) must not leave its two factories behind each time.

@@ -361,6 +361,43 @@ describe.skipIf(!hasGit)('Autopilot scenarios', () => {
     expect((await s.task('ENG-1'))).toMatchObject({ phase: 'waiting-checks', fixAttempts: 0 })
   })
 
+  it('C2. a message to a blocked task with a pull request reaches the next fix run, as data', async () => {
+    const s = await scenario()
+    await s.save({ maxFixAttempts: 1 })
+    s.world.issue('ENG-1', 'Add a greeting file')
+    s.world.state.checksFor = () => [red('test')]
+    await s.tick()
+    await s.workThrough('ENG-1')
+    await s.api.work.stopTask(s.projectId, 'ENG-1')
+    await s.api.work.steerTask(s.projectId, 'ENG-1', 'Mock the clock {{files}}.')
+    await s.tick()
+    const fixing = await s.task('ENG-1')
+    expect(fixing.fixRunId, fixing.reason).toBeDefined()
+    expect(fixing.messages).toBeUndefined()
+    await s.runFinished(fixing.fixRunId as string)
+    /** The prompts of the calls whose system text carried the message. */
+    const told = (text: string) => s.model.prompts.filter((_p, i) => s.model.systems[i]?.includes(text))
+    expect(told('Mock the clock { {files} }.')).toHaveLength(1)
+    expect(told('Mock the clock')[0]).toContain('Report of the failing checks')
+  })
+
+  it('C3. a message to a task that starts again reaches the step that writes the code, not the one that picks the checks', async () => {
+    const s = await scenario()
+    await s.save()
+    s.world.issue('ENG-1', 'Second task', { description: '### Escopo (apenas conceptual)\n- pesquisa' })
+    await s.tick()
+    expect((await s.task('ENG-1')).reason).toMatch(/Needs your answer/)
+    await s.api.work.steerTask(s.projectId, 'ENG-1', 'Write the page itself.')
+    await s.tick()
+    const row = await s.workThrough('ENG-1')
+    const told = s.model.prompts.filter((_p, i) => s.model.systems[i]?.includes('Write the page itself.'))
+    expect(told).toHaveLength(1)
+    expect(told[0]).toContain('Implement exactly what the task asks')
+    // The pull request is open, so the message has done its work.
+    expect(row.pullRequest, row.reason).toBeDefined()
+    expect(row.messages).toBeUndefined()
+  })
+
   it('D. never merges without every condition: approval on the latest commit, resolved threads and a clear TypeSafe answer', async () => {
     const s = await scenario()
     await s.save()

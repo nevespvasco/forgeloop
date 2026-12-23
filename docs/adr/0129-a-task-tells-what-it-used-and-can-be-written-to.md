@@ -30,6 +30,14 @@ many tokens and minutes, to see what happened when a task stops, and to be able 
   it is data: it cannot become a command, a template or a change to the task, and it does not skip a check. A stopped task goes on with the
   message as it resumes. Both are recorded as `run.steer` events (`queued`, then `applied` with the step's path). The edition method is
   `work.steerTask`; the assisted app gets nothing new (ADR-0110).
+* **A message to a stopped task is delivered or refused, never dropped.** What cannot go with a resumed run is kept on the task's row
+  (`TaskRow.messages`, cleaned and capped the same way). A task that starts again (its worktree or run is gone, a wrong base, a question
+  before the start) gives it to the new run; the row keeps it until the pull request opens, so a task that starts again by itself is told
+  again. The step that picks the checks and the parallel readers pass it over: the step that plans or writes the code reads it. A resumed run
+  takes over what the stopped one had and no step that succeeded had read (from its `run.steer` events). A task with a pull request gives it
+  to its next fix run (checks, review or merge), which takes it off the row. Writing never starts a run of its own, so no model call is
+  added: when nothing on the pull request needs a fix, or its worktree is gone, the message is refused and the task is left as it was. Checks
+  that turn green before a fix run read it stop the task instead of merging it, and the person is told.
 * **Why a task is where it is.** The task page shows, for a stopped task, the rounds of its loops: what failed in each, the tokens and the
   time, and a note when the failing checks keep changing (`autopilot/shared/report.ts`, built only from what the run recorded).
 * **Fewer reviewers that cannot agree.** Per project, `modelChecks` (off by default) decides whether the model may add review categories.

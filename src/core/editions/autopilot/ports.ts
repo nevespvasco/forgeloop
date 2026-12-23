@@ -71,6 +71,8 @@ export interface StartTaskInput {
   attempt?: number
   /** The branch to start from when it is not the integration branch (ADR-0139). Already checked with git and the branch guard. */
   baseBranch?: string
+  /** What a person wrote to the task while it was stopped: the step that does the work reads it, as data. */
+  messages?: string[]
 }
 
 export interface RunPort {
@@ -152,7 +154,7 @@ export interface PullRequestPort {
   baseLanded(repo: string, base: string, integration: string): Promise<boolean>
   /** Sets a stacked pull request's base to the integration branch (ADR-0139). Never another branch. */
   retarget(repo: string, number: number, config: EditionProjectConfig): Promise<void>
-  /** Starts a fix run for failing checks, in the worktree of the task. */
+  /** Starts a fix run for failing checks, in the worktree of the task. Like every fix run, its first step reads the row's `messages`. */
   startFix(row: TaskRow): Promise<{ runId: string }>
   /**
    * The oldest submitted review that may start a fix (ADR-0104): written by a person the project asked, or who can push; it asks for
