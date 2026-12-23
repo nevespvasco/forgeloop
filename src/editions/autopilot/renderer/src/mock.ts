@@ -5,10 +5,13 @@ import { appIssues, normalizeApp } from '@autopilot/shared/task-app'
 import { defaultProjectConfig, type TaskRow } from '@autopilot/shared/types'
 import { followUpCheckLabel, sourceCheckLabel } from '@autopilot/shared/source-label'
 import { followUpTool } from '@autopilot/shared/follow-up-target'
-import type { ProviderConfig, Settings, UpdateStatus } from '@shared/domain'
+import type { IntegrationKind, IntegrationStatus, ProviderConfig, Settings, UpdateStatus } from '@shared/domain'
+
 import { PRESET_PROVIDERS } from '@shared/provider-presets'
 import { usageHistory } from '@autopilot/shared/usage'
 import { MOCK_ADDRESS_ROUNDS, MOCK_ADDRESS_STOP, mockWorld } from './mock-data'
+
+const INTEGRATIONS: readonly IntegrationKind[] = ['github', 'linear', 'notion', 'typesafe']
 
 /**
  * An in-memory `AutopilotApi` for `npm run dev:ui:autopilot` (ADR-0093): three projects with tasks in every phase and a run for each (see mock-data.ts).
@@ -25,6 +28,9 @@ const PAUSED = 'Autonomy is paused. Switch it back on to continue a task.'
 export function createMockApi(): AutopilotApi {
   const now = Date.now()
   const empty = isEmptyWorld()
+  const search = new URLSearchParams(siblingSearch())
+  /** `?tests=fail`: every connection test is refused. `?keyring=weak`: this computer cannot keep a key well. */
+  const options = { testsFail: search.get('tests') === 'fail', weakKeyring: search.get('keyring') === 'weak' }
   const world = mockWorld(now)
   if (empty) {
     world.projects.length = world.tasks.length = world.summaries.length = world.allowance.length = 0
@@ -42,9 +48,12 @@ export function createMockApi(): AutopilotApi {
       ...PRESET_PROVIDERS.filter((p) => !['claude-cli', 'anthropic'].includes(p.id))
     ].map((p) => [p.id, p])
   )
-  if (empty) for (const id of ['prov-cli', 'prov-api']) providerStore.delete(id)
+  if (empty) {
+    providerStore.clear()
+    for (const p of PRESET_PROVIDERS) providerStore.set(p.id, p)
+  }
   const secretIds = new Set<string>(empty ? [] : ['prov-api'])
-  let settings = { uiScale: 1, integrations: { github: { enabled: true, apiUrl: 'https://api.github.com', auth: 'token', owners: [], ci: { watch: true, autoFix: true } }, notion: { enabled: false, apiUrl: 'https://api.notion.com/v1' }, typesafe: { enabled: true, apiUrl: 'https://api.typesafe.ai', model: 'jev-latest', planner: false, ci: false }, linear: { enabled: true, apiUrl: 'https://api.linear.app', teamKeys: [] }, slack: { enabled: false }, obsidian: { enabled: true, vaults: [{ id: 'movies-project', name: 'movies-project', path: '/home/dev/Documents/obsidian/movies-project' }] } } } as unknown as Settings
+  let settings = { uiScale: 1, checkForUpdates: true, ...(empty ? {} : { defaultProviderId: 'prov-cli' }), integrations: { github: { enabled: true, apiUrl: 'https://api.github.com', auth: 'token', owners: [], ci: { watch: true, autoFix: true } }, notion: { enabled: false, apiUrl: 'https://api.notion.com/v1' }, typesafe: { enabled: true, apiUrl: 'https://api.typesafe.ai', model: 'jev-latest', planner: false, ci: false }, linear: { enabled: true, apiUrl: 'https://api.linear.app', teamKeys: [] }, slack: { enabled: false }, obsidian: { enabled: true, vaults: [{ id: 'movies-project', name: 'movies-project', path: '/home/dev/Documents/obsidian/movies-project' }] } } } as unknown as Settings
   if (empty) {
     const on = settings.integrations as unknown as Record<string, { enabled: boolean; vaults?: unknown[]; ci?: unknown }>
     for (const one of Object.values(on)) one.enabled = false
@@ -110,11 +119,26 @@ export function createMockApi(): AutopilotApi {
   }
 
   const quality = createPreviewQuality()
+  const integrationKeys = new Set<string>(empty ? [] : ['github', 'linear', 'typesafe'])
+  const integrationStatus = (kind: IntegrationKind): IntegrationStatus => {
+    const enabled = (settings.integrations as unknown as Record<string, { enabled: boolean }>)[kind]?.enabled ?? false
+    const hasSecret = integrationKeys.has(kind)
+    const configured = hasSecret || (kind === 'github' && settings.integrations.github.auth === 'gh')
+    return { kind, enabled, configured, hasSecret, detail: !enabled ? 'It is switched off.' : configured ? 'A key is saved. Press Test connection to verify it.' : 'No key is saved yet.', warnings: [] }
+  }
   const api: AutopilotApi = {
     quality: { status: quality.status, setup: quality.setup, stop: quality.stop },
     app: {
-      info: async () => ({ version: '0.1.0-mock', platform: 'linux', secretBackend: 'os-keychain', dataDir: '/home/dev/.config/Forgeloop Autopilot/data' }),
-      doctor: async () => [{ id: 'git', label: 'git', status: 'ok', detail: 'git 2.45 found' }, { id: 'cli:prov-cli', label: 'Claude CLI (CLI)', status: 'warn', detail: 'Not on PATH', fix: 'Install it or add an API key.' }],
+      info: async () => ({ version: '0.1.0-mock', platform: 'linux', secretBackend: options.weakKeyring ? 'basic-text' : 'os-keychain', dataDir: '/home/dev/.config/Forgeloop Autopilot/data' }),
+      doctor: async () => {
+        const usable = [...providerStore.values()].filter((p) => p.enabled && p.added !== false && (p.command === undefined ? !p.requiresKey || secretIds.has(p.id) : p.command !== 'claude' || !empty))
+        return [
+          { id: 'providers', label: 'AI provider', status: usable.length ? 'ok' : 'fail', detail: usable.length ? `${usable.length} usable: ${usable.map((p) => p.name).join(', ')}.` : 'No enabled provider is ready to use.', ...(usable.length ? {} : { fix: 'Open Settings → Providers: paste an API key, or enable a CLI you have installed.' }) },
+          ...[...providerStore.values()].filter((p) => p.enabled && p.added !== false && p.command).map((p) => (usable.includes(p) ? { id: `cli:${p.id}`, label: `${p.name} (CLI)`, status: 'ok' as const, detail: `Found at /usr/local/bin/${p.command}.` } : { id: `cli:${p.id}`, label: `${p.name} (CLI)`, status: 'warn' as const, detail: `The command "${p.command}" was not found on PATH or in the usual install folders.`, fix: 'Install it and log in once in a terminal.' })),
+          { id: 'git', label: 'Git', status: 'ok', detail: 'git version 2.45.2' },
+          ...INTEGRATIONS.map(integrationStatus).filter((s) => s.enabled).map((s) => ({ id: s.kind, label: s.kind === 'github' ? 'GitHub' : s.kind === 'typesafe' ? 'TypeSafe' : s.kind === 'linear' ? 'Linear' : 'Notion', status: s.configured ? ('ok' as const) : ('warn' as const), detail: s.detail }))
+        ]
+      },
       resetAll: async () => undefined,
       // The browser preview has no second app (`?sibling=missing`, `?sibling=fails`).
       ...previewSibling('Forgeloop', siblingSearch),
@@ -125,18 +149,19 @@ export function createMockApi(): AutopilotApi {
       delete: async (id) => void providerStore.delete(id),
       setSecret: async (id) => (secretIds.add(id), { id, hasSecret: true }) as never,
       clearSecret: async (id) => (secretIds.delete(id), { id, hasSecret: false }) as never,
-      test: async (id) => (providerStore.get(id)?.requiresKey && !secretIds.has(id) ? { ok: false, message: 'No API key is saved for this provider.' } : { ok: true, message: 'Answered in 410 ms.', latencyMs: 410 }),
+      test: async (id) => (options.testsFail ? { ok: false, message: 'The service answered 401: invalid x-api-key.' } : providerStore.get(id)?.requiresKey && !secretIds.has(id) ? { ok: false, message: 'No API key is saved for this provider.' } : { ok: true, message: 'Answered in 410 ms.', latencyMs: 410 }),
       listModels: async (id) => ({ ok: true, models: providerStore.get(id)?.models ?? [], source: 'stored' })
     },
     integrations: {
-      status: async () => (['github', 'linear', 'notion', 'typesafe'] as const).map((kind) => {
-        const enabled = (settings.integrations as unknown as Record<string, { enabled: boolean }>)[kind]?.enabled ?? false
-        const hasSecret = !empty && kind !== 'notion'
-        return { kind, enabled, configured: enabled && hasSecret, hasSecret, detail: !enabled ? 'Switched off.' : hasSecret ? 'A key is saved. Press Test connection to verify it.' : 'No key is saved.', warnings: [] }
-      }),
-      setSecret: async (kind) => ({ kind, enabled: true, configured: true, hasSecret: true, detail: 'Saved.', warnings: [] }),
-      clearSecret: async (kind) => ({ kind, enabled: true, configured: false, hasSecret: false, detail: 'No key.', warnings: [] }),
-      test: async (kind) => ({ kind, enabled: true, configured: true, hasSecret: true, account: 'dev@example.com', detail: 'Connected.', warnings: [] })
+      status: async () => INTEGRATIONS.map(integrationStatus),
+      setSecret: async (kind) => (integrationKeys.add(kind), integrationStatus(kind)),
+      clearSecret: async (kind) => (integrationKeys.delete(kind), integrationStatus(kind)),
+      // As the service answers: a key that was refused is still `configured`, and only a test that worked names an account.
+      test: async (kind) => {
+        const status = integrationStatus(kind)
+        if (!status.enabled || !status.configured) return status
+        return options.testsFail ? { ...status, detail: 'The service rejected the key (HTTP 401).', fix: 'Create a new key and save it here.' } : { ...status, account: 'dev@example.com', detail: 'Connected as dev@example.com.' }
+      }
     },
     settings: {
       get: async () => settings,

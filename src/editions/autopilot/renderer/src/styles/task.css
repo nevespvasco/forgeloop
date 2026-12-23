@@ -26,3 +26,4 @@
 .ap-table .ap-num { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* The kit's name of the workflow and of the run: a chevron with no menu behind it, over what the page says already. */
 .ap-diagram__canvas > [data-no-pan]:first-child { display: none; }
+.ap-table td > .ap-item__hint { display: block; }

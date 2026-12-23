@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { localMidnight, taskRequestId, usageHistory, type UsageRun } from '@autopilot/shared/usage'
-import { changeOf, usageView } from '../src/editions/autopilot/renderer/src/lib/usage'
+import { changeOf, usageView, windowLine } from '../src/editions/autopilot/renderer/src/lib/usage'
 import type { TaskRow } from '@autopilot/shared/types'
 
 const NOW = new Date(2026, 11, 12, 15, 30).getTime()
@@ -75,15 +75,11 @@ describe('the usage screen', () => {
   })
   const view = usageView(history)
 
-  it('says what was spent today and in the last seven days, against the day and the week before', () => {
-    const [today, week, , fixes] = view.stats
-    expect(today?.value).toBe(3)
-    // Yesterday: 2 on the first project and 1.50 on the five others.
-    expect(today?.delta).toEqual({ label: '14%', direction: 'down', tone: 'neutral' })
-    expect(week?.value).toBeCloseTo(16.5)
-    expect(week?.delta?.direction).toBe('up')
-    expect(fixes?.value).toBe(1)
-    expect(fixes?.deltaCaption).toBe('6% of the spend')
+  it('says what was spent today and in the last seven days, against the week before, and what went to fixes', () => {
+    expect(view.measure).toBe('usd')
+    expect(view.summary[0]).toBe('Today $3.00.')
+    expect(view.summary[1]).toMatch(/^Last 7 days \$16\.50 and \d+k tokens, \d+% more than the 7 before\.$/)
+    expect(view.summary[2]).toBe('6% of it was to fix what failed after a pull request.')
   })
 
   it('offers 7, 14 and 30 days, with the period before only where it fits, in dollars and cents', () => {
@@ -94,11 +90,13 @@ describe('the usage screen', () => {
     expect(view.ranges[0]?.total).toBe('$16.50')
   })
 
-  it('stacks the four projects that spent most and the rest together, per day of the last week', () => {
-    expect(view.projectSegments.map((s) => s.name)).toEqual(['api', 'ops', 'c', 'd', '2 more'])
-    expect(view.lastWeek).toHaveLength(7)
-    expect(view.lastWeek.every((r) => r.values.length === 5)).toBe(true)
-    expect(view.lastWeek[5]?.values[4]).toBeCloseTo(0.3)
+  it('gives the four projects that spent most a column and the rest one together, per day of the last week', () => {
+    expect(view.dayColumns).toEqual(['api', 'ops', 'c', 'd', '2 more'])
+    expect(view.days).toHaveLength(7)
+    expect(view.days.every((r) => r.values.length === 5)).toBe(true)
+    expect(view.days[5]?.values[4]).toBeCloseTo(0.3)
+    // Rounded to cents: the sum of the day never shows a float's tail.
+    expect(view.days.every((r) => r.total === Math.round(r.total * 100) / 100)).toBe(true)
   })
 
   it('shows how much of a task went to fixing its checks', () => {
@@ -106,11 +104,29 @@ describe('the usage screen', () => {
     expect(usageView(usageHistory({ now: NOW, projects, rows, runs: [] })).empty).toBe(true)
   })
 
-  it('marks more spent on fixes as bad and leaves plain spend neutral', () => {
-    expect(changeOf(2, 1, true)).toEqual({ label: '100%', direction: 'up', tone: 'bad' })
-    expect(changeOf(1, 2, true)).toEqual({ label: '50%', direction: 'down', tone: 'good' })
-    expect(changeOf(2, 1)).toEqual({ label: '100%', direction: 'up', tone: 'neutral' })
+  it('compares in whole percent, and not at all with nothing', () => {
+    expect(changeOf(2, 1)).toBe(100)
+    expect(changeOf(1, 2)).toBe(-50)
     expect(changeOf(1, 0)).toBeUndefined()
+  })
+
+  it('counts tokens when no model has a price, instead of showing zero dollars', () => {
+    const free = usageView(usageHistory({ now: NOW, projects, rows, runs: [run('r', day(0), 0, { projectId: 'p1' })] }))
+    expect(free.measure).toBe('tokens')
+    expect(free.summary[0]).toBe('Today 2k tokens.')
+    expect(free.ranges[0]?.points.at(-1)?.value).toBe(1500)
+  })
+})
+
+describe('an allowance window in words', () => {
+  const now = NOW
+  const inOneHour = new Date(now + 3_600_000).toISOString()
+  it('says how much is used and when it resets', () => {
+    expect(windowLine({ kind: 'five-hour', usedFraction: 0.42, resetsAt: inOneHour, status: 'ok', source: 'provider' }, now)).toEqual({ title: '5-hour window', used: 0.42, text: '42% used, resets in 1h 0m', tone: 'neutral' })
+  })
+  it('never shows a blocked or an unknown window as unused', () => {
+    expect(windowLine({ kind: 'weekly', resetsAt: inOneHour, status: 'blocked', source: 'provider' }, now)).toMatchObject({ used: 1, text: 'Limit reached, resets in 1h 0m', tone: 'error' })
+    expect(windowLine({ kind: 'weekly', status: 'ok', source: 'provider' }, now)).toMatchObject({ used: undefined, text: 'Not reported how much is used' })
   })
 })
 

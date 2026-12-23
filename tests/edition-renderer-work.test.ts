@@ -250,12 +250,12 @@ describe('whether a review wait is the app\'s or a person\'s, against the real m
 })
 
 describe('getting started, and leaving a project', () => {
-  const facts = (over: Partial<StartFacts> = {}): StartFacts => ({ providers: [], statuses: [], settings: { integrations: { github: { ci: { watch: false, autoFix: false } }, obsidian: { enabled: false, vaults: [] } } } as never, projects: [], ...over })
+  const facts = (over: Partial<StartFacts> = {}): StartFacts => ({ checks: [], statuses: [], settings: { integrations: { github: { ci: { watch: false, autoFix: false } }, obsidian: { enabled: false, vaults: [] } } } as never, projects: [], ...over })
   const done = (f: StartFacts): string[] => startSteps(f).filter((s) => s.done).map((s) => s.id)
   it('has nothing done on a new installation, and ticks each thing as it is there', () => {
     expect(done(facts())).toEqual([])
-    expect(done(facts({ providers: [{ enabled: true, added: true, requiresKey: true, hasSecret: false }] }))).toEqual([])
-    expect(done(facts({ providers: [{ enabled: true, added: true, requiresKey: false, hasSecret: false }], projects: [{ id: 'p', enabled: false, ready: true }] }))).toEqual(['provider', 'project', 'setup'])
+    expect(done(facts({ checks: [{ id: 'providers', status: 'fail' }, { id: 'cli:claude-cli', status: 'warn' }] }))).toEqual([])
+    expect(done(facts({ checks: [{ id: 'providers', status: 'ok' }], projects: [{ id: 'p', enabled: false, ready: true }] }))).toEqual(['provider', 'project', 'setup'])
     // GitHub alone is not enough: a project cannot be switched on until its checks are followed and fixed.
     expect(done(facts({ statuses: [{ kind: 'github', enabled: true, configured: true }] }))).toEqual([])
   })

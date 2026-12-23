@@ -172,8 +172,8 @@ export function App() {
       ) : null}
       {route.view === 'work' && !open ? <WorkView board={board} go={go} /> : null}
       {route.view === 'projects' ? <ProjectsView key={`${route.projectId ?? ''}/${visit}`} route={route} go={go} setUnsaved={setUnsaved} onChanged={reload} /> : null}
-      {route.view === 'usage' ? <UsageView onOpenTask={(task) => go({ view: 'work', task })} /> : null}
-      {route.view === 'settings' ? <SettingsView key={visit} /> : null}
+      {route.view === 'usage' ? <UsageView go={go} /> : null}
+      {route.view === 'settings' ? <SettingsView key={visit} route={route} go={go} /> : null}
       <CommandMenu open={menu} onOpenChange={setMenu} board={board.data} onChoose={choose} />
       <ConfirmDialog
         open={leaving !== undefined}

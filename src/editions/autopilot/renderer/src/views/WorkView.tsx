@@ -184,8 +184,8 @@ function ProjectsOff({ projects, go }: { projects: readonly ProjectCard[]; go(ro
 /** What is missing before the first task runs by itself, each line with its button. Everything here is read from what is stored: nothing is tested or sent. */
 function GetStarted({ projects, go }: { projects: readonly ProjectCard[]; go(route: Route): void }) {
   const facts = useLoad(async () => {
-    const [providers, statuses, settings] = await Promise.all([api.providers.list(), api.integrations.status(), api.settings.get()])
-    return { providers, statuses, settings }
+    const [checks, statuses, settings] = await Promise.all([api.app.doctor(), api.integrations.status(), api.settings.get()])
+    return { checks, statuses, settings }
   }, [projects])
   if (facts.error) return <ErrorNote title="Could not read what is set up" onRetry={() => void facts.reload()}>{facts.error}</ErrorNote>
   if (!facts.data) return <Loading label="Loading what is set up" lines={4} />

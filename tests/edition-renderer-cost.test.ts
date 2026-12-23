@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { contextOf, costKindOf, costStepsOf, usageCostSteps } from '../src/editions/autopilot/renderer/src/lib/cost'
-import { usageHistory } from '../src/editions/autopilot/shared/usage'
+import { contextOf, costKindOf, costStepsOf } from '../src/editions/autopilot/renderer/src/lib/cost'
 import type { Run, StepRun } from '@shared/domain'
 
 const step = (path: string, extra: Partial<StepRun> = {}): StepRun =>
@@ -41,25 +40,5 @@ describe('context window view', () => {
   it('has no limit when the agent did not report a window, and nothing without a recorded prompt', () => {
     expect(contextOf(run([step('a', { model: 'm', promptParts: parts })]))?.limit).toBeUndefined()
     expect(contextOf(run([step('a', { model: 'm' })]))).toBeUndefined()
-  })
-})
-
-describe('usage as waterfall steps', () => {
-  it('groups a project\'s listed tasks and the rest of its spend, and splits tokens in and out', () => {
-    const day = new Date().setHours(12, 0, 0, 0)
-    const h = usageHistory({
-      now: day,
-      days: 2,
-      projects: [{ id: 'p', name: 'Shop' }],
-      rows: [{ projectId: 'p', taskId: 'T-1', title: 'One', runId: 'r1' }],
-      runs: [
-        { id: 'r1', startedAt: day, usage: { inputTokens: 900, outputTokens: 100, costUsd: 1 }, trigger: 'autopilot', projectId: 'p' },
-        { id: 'r2', startedAt: day, usage: { inputTokens: 90, outputTokens: 10, costUsd: 0.5 }, trigger: 'autopilot', projectId: 'p' }
-      ]
-    })
-    expect(h.all.inputTokens.at(-1)).toBe(990)
-    const [project] = usageCostSteps(h)
-    expect(project).toMatchObject({ id: 'p', name: 'Shop', kind: 'agent' })
-    expect(project?.children?.map((c) => [c.name, c.cost, c.tokensIn, c.tokensOut])).toEqual([['T-1 One', 1, 900, 100], ['Other tasks', 0.5, 90, 10]])
   })
 })
