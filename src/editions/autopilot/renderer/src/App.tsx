@@ -72,6 +72,9 @@ export function App() {
   const board = useBoard()
   const sibling = useSiblingSwitch()
   useSiblingHotkey(sibling.press)
+  // One board feeds every screen, so each screen that opens asks for it again: nothing on it is older than the visit.
+  const reloadBoard = board.reload
+  useEffect(() => void reloadBoard(), [route.view, reloadBoard])
   const paused = board.data?.paused ?? false
 
   // The interface scale is the one appearance setting there is (the app has a single theme).

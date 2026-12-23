@@ -97,6 +97,20 @@ describe('work view logic', () => {
     ]
     const task = (phase: TaskRow['phase'], extra: Partial<TaskRow> = {}): TaskRow => ({ ...row('ENG-1', phase), title: 'Fix the login', ...extra })
 
+    it('draws a reviewer that found something as failed, with what it found, though its step ended well', () => {
+      const judged: PlannedStep[] = spine.map((s) => (s.id === 'verify' ? { ...s, steps: s.steps?.map((c) => (c.id === 'security' ? { ...c, verifies: 'security' } : c)) } : s))
+      const run = { id: 'r', startedAt: 0, factory: { steps: judged }, stepRuns: [step('verify#1/security', 'succeeded', { kind: 'review', iteration: 1 }), step('verify#2/security', 'succeeded', { kind: 'review', iteration: 2 })] }
+      const verdict = (round: number, verdict: 'pass' | 'fail') => ({ path: 'verify', round, results: [{ category: 'security', verdict, findings: verdict === 'fail' ? ['The token is logged'] : [] }] })
+      const card = (rounds: ReturnType<typeof verdict>[]) => orchestrationOf({ run, task: task('working'), rounds }, 10_000).nodes.find((n) => n.name === 'Security review')
+      expect(card([verdict(1, 'pass'), verdict(2, 'fail')])).toMatchObject({ status: 'failed', task: 'The token is logged' })
+      // Only the round that is drawn counts.
+      expect(card([verdict(1, 'fail'), verdict(2, 'pass')])?.status).toBe('done')
+    })
+    it('shows the pull request as failed when its checks are what blocked the task, so the drawing opens there', () => {
+      const nodes = orchestrationOf({ run: { id: 'r', startedAt: 0, factory: { steps: spine }, stepRuns: [step('pr', 'succeeded')] }, task: task('blocked', { pullRequest: { repo: 'a/b', number: 1 }, fixAttempts: 5, reason: 'Checks still fail' }) }, 10_000).nodes
+      expect(nodes.find((n) => n.id === 'ci')?.status).toBe('failed')
+      expect(nodes.find((n) => n.id === 'pr')?.status).toBe('failed')
+    })
     it('never draws a check as done when its command failed, and says that an approval is not enough on a task held for a person', () => {
       const failed = orchestrationOf({ run: { id: 'r', startedAt: 0, factory: { steps: spine }, stepRuns: [step('verify', 'running', { kind: 'loop' }), step('verify#1/baseline', 'succeeded', { kind: 'command', exitCode: 1, iteration: 1 })] }, task: task('working') }, 10_000)
       expect(failed.nodes.find((n) => n.name === 'Project checks')).toMatchObject({ status: 'failed', task: 'Did not pass' })

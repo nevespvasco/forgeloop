@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { WorkBoard } from '@autopilot/shared/api'
 import { api } from './api'
 
@@ -20,14 +20,25 @@ export function useLoad<T>(load: () => Promise<T>, deps: readonly unknown[] = []
   const [loading, setLoading] = useState(true)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const run = useCallback(load, deps)
+  // Answers can arrive in another order than they were asked for: an older one never replaces a newer one.
+  const asked = useRef(0)
+  const shown = useRef(0)
   const reload = useCallback(async () => {
-    try {
-      setData(await run())
-      setError(undefined)
-    } catch (e) {
-      setError(errorText(e))
-    } finally {
+    const mine = ++asked.current
+    const settle = (apply: () => void): void => {
+      if (mine < shown.current) return
+      shown.current = mine
+      apply()
       setLoading(false)
+    }
+    try {
+      const next = await run()
+      settle(() => {
+        setData(next)
+        setError(undefined)
+      })
+    } catch (e) {
+      settle(() => setError(errorText(e)))
     }
   }, [run])
   useEffect(() => {

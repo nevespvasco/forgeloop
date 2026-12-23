@@ -273,6 +273,8 @@ export interface PlannedStep {
   title: string
   kind: string
   steps?: readonly PlannedStep[]
+  /** The category this step judges (ADR-0085). */
+  verifies?: string
 }
 
 const STEP_STATUS: Record<StepRun['status'], OrchestrationStatus> = {
@@ -357,9 +359,17 @@ function secondsLabel(s: number): string {
   return s >= 60 ? `${Math.floor(s / 60)}m ${Math.floor(s % 60)}s` : `${Math.max(0, Math.round(s))}s`
 }
 
+export interface RoundVerdicts {
+  path: string
+  round: number
+  results: readonly { category: string; verdict: 'pass' | 'fail'; unjudged?: boolean; findings: readonly string[] }[]
+}
+
 export interface OrchestrationInput {
   run?: Pick<Run, 'id' | 'stepRuns' | 'startedAt'> & Partial<Pick<Run, 'status' | 'finishedAt'>> & { factory?: { steps?: readonly PlannedStep[] } }
   task: Pick<TaskRow, 'taskId' | 'title' | 'phase' | 'fixAttempts' | 'pullRequest' | 'agentState' | 'reason' | 'reviewersRequested'> & Pick<TaskRow, 'baseBranch' | 'needsPerson'>
+  /** What each round of the checks concluded. A reviewer that found something still ends its step well; only this says it did not pass. */
+  rounds?: readonly RoundVerdicts[]
   integrationBranch?: string
   /** A solo project (ADR-0112): nobody approves, so no card may say that somebody does. */
   mergeWithoutApproval?: boolean
@@ -448,10 +458,19 @@ export function orchestrationOf(
     const round = latestRound(verify.id)
     // Reviewers that run as a group are drawn one by one, like the other checks.
     const checks = (verify.steps ?? []).flatMap((c) => (c.kind === 'parallel' ? (c.steps ?? []).map((g) => ({ ...g, at: `${c.id}/${g.id}` })) : [{ ...c, at: c.id }]))
+    const verdicts = (input.rounds ?? []).filter((r) => r.path === verify.id && r.round === Math.max(1, round)).at(-1)?.results ?? []
+    // When a command of the same category failed, the category's verdict is already told by that card.
+    const toldByCommand = new Set(checks.filter((c) => c.verifies && commandFailed(byPath.get(`${verify.id}#${Math.max(1, round)}/${c.at}`))).map((c) => c.verifies))
+    const verdictOf = (c: PlannedStep, s: StepRun | undefined): { status: 'failed'; task: string } | undefined => {
+      if (commandFailed(s)) return { status: 'failed', task: 'Did not pass' }
+      if (s?.status !== 'succeeded' || c.kind === 'command' || !c.verifies || toldByCommand.has(c.verifies)) return undefined
+      const verdict = verdicts.find((v) => v.category === c.verifies && v.verdict === 'fail')
+      return verdict ? { status: 'failed', task: verdict.unjudged ? 'Gave no clear answer' : line(verdict.findings[0]) || 'Did not pass' } : undefined
+    }
     const children = checks.map((c) => {
       const path = `${verify.id}#${Math.max(1, round)}/${c.at}`
       const s = byPath.get(path)
-      return { id: path, tag: c.kind === 'review' ? 'REVIEW' : c.kind === 'refine' ? 'FIX' : 'CHECK', name: c.title, kind: childKind(c.kind, c.id), ...ofStep(c, s), ...(commandFailed(s) ? { status: 'failed' as const, task: 'Did not pass' } : {}) }
+      return { id: path, tag: c.kind === 'review' ? 'REVIEW' : c.kind === 'refine' ? 'FIX' : 'CHECK', name: c.title, kind: childKind(c.kind, c.id), ...ofStep(c, s), ...verdictOf(c, s) }
     })
     const loopRun = byPath.get(verify.id)
     const own = ofStep(verify, loopRun)
@@ -469,7 +488,7 @@ export function orchestrationOf(
   stages.push(
     stage(pr?.id ?? 'pr', 'PULL REQUEST', pr?.title ?? 'Open the pull request', 'pull-request', {
       ...(pr ? ofStep(pr, prRun) : { status: 'queued' as const, task: '', model: '' }),
-      ...(opened ? { status: 'done' as const, task: `#${task.pullRequest?.number} into ${task.baseBranch ?? input.integrationBranch ?? 'the integration branch'}` } : {}),
+      ...(opened ? { status: checksStatus === 'failed' ? ('failed' as const) : ('done' as const), task: `#${task.pullRequest?.number} into ${task.baseBranch ?? input.integrationBranch ?? 'the integration branch'}` } : {}),
       model: 'GitHub'
     }, [
       { id: 'ci', tag: 'CI', name: 'Follow the checks', kind: 'ci', status: checksStatus, task: !opened ? 'After the pull request opens' : task.phase === 'blocked' && checksStatus === 'failed' ? line(task.reason) : checksStatus === 'done' ? 'Checks passed' : 'Waiting for the checks', model: 'GitHub' },

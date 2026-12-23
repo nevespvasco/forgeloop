@@ -142,7 +142,7 @@ function OpenTask({ row, tasks, project, paused, go, onSwitch, onChanged, back }
   const pull = httpsLink(row.pullRequestUrl)
   const tracker = httpsLink(row.url)
   const integration = config.data?.integrationBranch ?? 'the integration branch'
-  const drawn = orchestrationOf({ ...(run.data ? { run: run.data } : {}), task: row, ...(config.data ? { integrationBranch: config.data.integrationBranch, mergeWithoutApproval: config.data.mergeWithoutApproval } : {}), source }, now)
+  const drawn = orchestrationOf({ ...(run.data ? { run: run.data } : {}), task: row, rounds: (events.data ?? []).filter((e) => e.type === 'verification.round'), ...(config.data ? { integrationBranch: config.data.integrationBranch, mergeWithoutApproval: config.data.mergeWithoutApproval } : {}), source }, now)
   const stages = stagesOf(drawn.nodes, row.reason)
   const report = run.data ? buildTaskReport(run.data, events.data ?? []) : undefined
   const stopped = row.phase === 'blocked' || row.phase === 'paused'
