@@ -8,7 +8,7 @@ import * as acp from '@agentclientprotocol/sdk'
 import { describe, expect, it } from 'vitest'
 import { startAcpEndpoint, ENDPOINT_FILE } from '../src/core/acp-agent/endpoint'
 import { promptText, serveAcpAgent, type AgentBackend } from '../src/core/acp-agent/server'
-import { commandName, newTranslateState, translateEvent } from '../src/core/acp-agent/translate'
+import { commandName, gateDetail, newTranslateState, translateEvent } from '../src/core/acp-agent/translate'
 import type { RunEvent } from '../src/shared/domain'
 import { tempDir } from './helpers'
 
@@ -177,6 +177,12 @@ describe('Forgeloop as an ACP agent (ADR-0057)', () => {
     ctx.notify(acp.methods.agent.session.cancel, { sessionId } as never)
     expect(((await first) as { stopReason: string }).stopReason).toBe('cancelled')
     expect(wasCancelled()).toBe(true)
+  })
+
+  it('shows an editor the whole command it is asked to approve', () => {
+    const text = `${'x'.repeat(19_991)}\ngit push`
+    expect(gateDetail(step('a', { pendingCommand: { tool: 'Bash', text } }), 'command')).toBe(text)
+    expect(gateDetail(step('a', { output: 'y'.repeat(9000) }), 'after').length).toBe(4001)
   })
 
   it('reads only text out of a prompt and caps what a gate shows', () => {

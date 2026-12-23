@@ -63,8 +63,8 @@ export function PullDialog({ projectPath, onClose, onPulled }: Props) {
     <Modal
       open
       onClose={onClose}
-      title="Pull a branch"
-      description="Fetches the remote and fast-forwards the current branch. Nothing is merged, rebased or discarded."
+      title="Pull changes"
+      description="Gets new commits from the remote. Nothing is merged, rebased or discarded."
       size="sm"
       footer={
         <>
@@ -93,8 +93,8 @@ export function PullDialog({ projectPath, onClose, onPulled }: Props) {
       ) : null}
       {problem ? (
         <Callout tone="danger" role="alert" icon={<Icon name="alert" size={16} />}>
-{problem}
-</Callout>
+          {problem}
+        </Callout>
       ) : null}
     </Modal>
   )
@@ -113,10 +113,10 @@ function PullForm({ data, targets, selected, onChoose, busy, onFetch }: FormProp
   if (!data.isRepo) return <p className="muted">This folder is not a git repository.</p>
   if (data.remotes.length === 0)
     return <p className="muted">No remote to pull from. Forgeloop only talks to remotes that use https or ssh; add one with <code>git remote add</code>.</p>
-  if (!data.current) return <p className="muted">The project is not on a branch (detached HEAD). Switch to a branch first.</p>
+  if (!data.current) return <p className="muted">The project is not on a branch. Switch to a branch first.</p>
   return (
     <div className="stack">
-      <Field label="Pull from" hint={data.upstream ? `${data.current} tracks ${data.upstream}.` : `${data.current} has no upstream.`}>
+      <Field label="Pull from" hint={data.upstream ? `${data.current} tracks ${data.upstream}.` : `${data.current} does not track a remote branch yet.`}>
         {(id) => (
           <Select id={id} value={selected ?? ''} disabled={busy !== undefined} onChange={(e) => onChoose(e.target.value)}>
             {targets.length === 0 ? <option value="">No remote branches yet</option> : null}

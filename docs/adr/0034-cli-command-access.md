@@ -2,6 +2,7 @@
 
 * Status: Accepted
 * Date: 2026-12-03
+* Updated: 2026-12-23 (a request is shown whole or refused, never cut)
 
 ## Context
 
@@ -49,6 +50,16 @@ request text that other people can write.
   audit trail with the command. **Allow** lets that call go ahead; **Deny** is told to the model, with the user's reason, and
   the step carries on without it. Denying does not stop the run. The CLI's time limit does not run while a question waits.
   Steps record `cliCommands` (`allowed` or `all`), shown next to "Edits files".
+* **Shown whole or refused** (2026-12-23): the text of a request is never cut. It used to be cut at 2000 characters, so the end of a
+  long command could not be read before approving it, and for ACP agents the ask-first list and "always allow" were compared with the
+  cut, one-line text. Now the provider hands the engine's gate (`commandGate`) the text as it was sent, and:
+  * the policy, the ask-first list and "always allow" work on that whole text. Line breaks separate commands, blanks between words are
+    folded, a line continued with a backslash is read both joined and apart, and a control character never counts as part of an allowed command;
+  * the person sees the same text, on its own lines, with control, bidirectional and zero-width characters replaced by a visible mark
+    (`shownAskText`). An editor connected over ACP ([ADR-0057](0057-forgeloop-as-an-acp-agent.md)) gets the whole command too;
+  * a command, or a call of a tool nobody knows, over `MAX_ASK_TEXT` (20,000 characters) is **refused without asking**, at every level that
+    asks the app, attended or not, and the model is told to split it. The audit trail records `ask.too-long`. Any other call is still settled
+    by its kind (a large file edit), and refused only where a person would have had to read it.
 * **Schedule and CI runs** keep proposing only, unless the factory turns on **"Also on CI and scheduled runs"**
   (`unattendedCommandAccess`, off by default, behind a confirmation that names the risk). Then they get exactly what an
   attended run gets: edits and the same level. The switch does nothing at the `edits` level and is not offered there: it is
@@ -91,5 +102,7 @@ request text that other people can write.
   the question is what makes `allowed` usable.
 * **Opening the gate from the renderer or over HTTP**: a local port is reachable by other processes. A unix socket in a `0700`
   folder with a token is not.
+* **Cutting a long request and warning about it**: the person can still approve what they were not shown. **No limit**: megabytes of
+  text in the run's records and on the screen, which nobody reads. Few real commands come near 20,000 characters.
 * **One setting only, on the provider**: cannot say "this factory may, that one may not". **One setting only, on the factory**:
   every new factory starts from nothing. Both were asked for, and the override order is the same as for models.

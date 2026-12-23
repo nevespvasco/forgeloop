@@ -1,18 +1,18 @@
 import { useDeferredValue, useEffect, useRef, useState } from 'react'
 import type { StepRun } from '@shared/domain'
+import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
 import { CopyButton } from '@/components/CopyButton'
 import { Markdown } from '@/components/Markdown'
 import { Segmented } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
+import { Menu, type MenuItem } from '@/components/Menu'
 import { RatingButtons } from '@/components/RatingButtons'
 import { ThinkingIndicator } from '@/components/ThinkingIndicator'
 import { exitLabel } from '@/lib/runs'
 import { DeviceOutput } from './DeviceOutput'
 import { PullRequestPlanView } from './PullRequestPlanView'
-import { SendToMenu } from './publish'
-
-const THINKING_PHASES = ['Reading the prompt', 'Thinking', 'Working it out'] as const
+import { SendToDialog, useCanSend } from './publish'
 
 type View = 'rendered' | 'raw'
 type Section = 'output' | 'prompt'
@@ -40,7 +40,7 @@ export function TerminalOutput({ step, label = 'Terminal output' }: { step: Step
     <div className="step-output">
       <div className="step-output__bar">
         <span className="step-output__label"><Icon name="terminal" size={14} /> {label}</span>
-        {exit ? <span className={`exit-chip exit-chip--${exit.tone}`}>{exit.text}</span> : null}
+        {exit ? <Badge tone={exit.tone}>{exit.text}</Badge> : null}
         <span className="spacer" />
         <CopyButton text={() => step.output} label="Copy output" />
       </div>
@@ -107,8 +107,16 @@ function ModelOutput({ step, runId, onSaveToMemory }: Props) {
   const [view, setView] = useState<View>('rendered')
   const output = useDeferredValue(step.output)
   const live = step.status === 'running'
+  const [sending, setSending] = useState(false)
+  const canSend = useCanSend(step)
+  const hasText = step.output.trim() !== ''
   const scroller = useRef<HTMLDivElement>(null)
   const pinned = useRef(true)
+  const items: MenuItem[] = [
+    { id: 'raw', label: view === 'raw' ? 'Show formatted' : 'Show as plain text', icon: 'file', onSelect: () => setView(view === 'raw' ? 'rendered' : 'raw') },
+    { id: 'memory', label: 'Save as a note…', icon: 'bookmark', onSelect: () => onSaveToMemory(step) },
+    ...(canSend ? [{ id: 'send', label: 'Send to…', icon: 'send' as const, onSelect: () => setSending(true) }] : [])
+  ]
 
   // Follow the stream unless the user scrolled up to read.
   useEffect(() => {
@@ -124,39 +132,22 @@ function ModelOutput({ step, runId, onSaveToMemory }: Props) {
           label="Show"
           value={section}
           options={[
-            { value: 'output', label: 'Output' },
-            { value: 'prompt', label: 'Prompt sent' }
+            { value: 'output', label: 'Answer' },
+            { value: 'prompt', label: 'What was asked' }
           ]}
           onChange={setSection}
         />
-        {section === 'output' ? (
-          <Segmented<View>
-            size="sm"
-            label="Output format"
-            value={view}
-            options={[
-              { value: 'rendered', label: 'Markdown' },
-              { value: 'raw', label: 'Raw' }
-            ]}
-            onChange={setView}
-          />
-        ) : null}
         <span className="spacer" />
-        <CopyButton text={() => (section === 'output' ? step.output : (step.prompt ?? ''))} label={section === 'output' ? 'Copy output' : 'Copy prompt'} />
-        {section === 'output' ? (
-          <Button size="sm" variant="ghost" icon="bookmark" disabled={step.output.trim() === ''} onClick={() => onSaveToMemory(step)}>
-            Save to memory
-          </Button>
-        ) : null}
-        {section === 'output' ? <SendToMenu step={step} size="sm" /> : null}
-        {section === 'output' && !live && step.output.trim() !== '' && runId ? <RatingButtons id={`${runId}:${step.path}`} /> : null}
+        <CopyButton text={() => (section === 'output' ? step.output : (step.prompt ?? ''))} label={section === 'output' ? 'Copy answer' : 'Copy what was asked'} />
+        {section === 'output' && !live && hasText && runId ? <RatingButtons id={`${runId}:${step.path}`} /> : null}
+        {section === 'output' && hasText ? <Menu iconOnly size="sm" align="end" label={`More for the answer of ${step.title}`} items={items} /> : null}
       </div>
 
       {section === 'prompt' ? (
         step.prompt ? (
-          <pre className="step-output__raw" tabIndex={0} aria-label="Rendered prompt">{step.prompt}</pre>
+          <pre className="step-output__raw" tabIndex={0} aria-label="What was asked">{step.prompt}</pre>
         ) : (
-          <p className="faint step-output__empty">The prompt is recorded when the step starts.</p>
+          <p className="faint step-output__empty">What the model is asked is recorded when the step starts.</p>
         )
       ) : (
         <div
@@ -172,7 +163,7 @@ function ModelOutput({ step, runId, onSaveToMemory }: Props) {
         >
           {output === '' ? (
             live ? (
-              <div className="step-output__empty"><ThinkingIndicator phases={THINKING_PHASES} /></div>
+              <div className="step-output__empty"><ThinkingIndicator phases={['Working']} /></div>
             ) : (
               <p className="faint step-output__empty">No output.</p>
             )
@@ -184,6 +175,7 @@ function ModelOutput({ step, runId, onSaveToMemory }: Props) {
           {live && output !== '' ? <span className="step-output__cursor" aria-hidden="true" /> : null}
         </div>
       )}
+      <SendToDialog step={step} open={sending} onClose={() => setSending(false)} />
     </div>
   )
 }

@@ -250,8 +250,10 @@ export function makeLeaf(c: RunContext): Pick<Fns, 'recordFollowUps' | 'runLeaf'
       const reporting = step.reportFollowUps === true && usesModel && leaf !== 'pull-request'
       /** An Autopilot implement step checks the run's base first, and says so in a fixed block when the code is elsewhere (ADR-0138). */
       const checkingBase = usesModel && leaf !== 'pull-request' && readsBase(step, run.trigger, iteration)
-      // What a person said to the task since the last step: read once, by the first model step that starts after it.
-      const steered = usesModel && leaf !== 'pull-request' ? (c.options.takeSteer?.() ?? []) : []
+      // What a person said to the task since the last step: read once, by the first model step that starts after it. The step that only picks
+      // the checks and the parallel readers leave it for the step that plans or does the work, which always follows them.
+      const passesOver = step.classifies === true || (ctx.group !== undefined && step.kind === 'plan')
+      const steered = usesModel && leaf !== 'pull-request' && !passesOver ? (c.options.takeSteer?.() ?? []) : []
       const withSkills = (rendered: string): string => {
         const section = [buildSkillSection(skills), checkingBase ? BASE_CHECK_RULE : '', asking ? QUESTIONS_RULE : '', reporting ? FOLLOW_UPS_RULE : '', steerBlock(steered)].filter(Boolean).join('\n\n')
         if (section && stepRun.promptParts) stepRun.promptParts = [...stepRun.promptParts.filter((p) => p.source !== 'skills'), { source: 'skills', tokens: estimateTokens(section) }]

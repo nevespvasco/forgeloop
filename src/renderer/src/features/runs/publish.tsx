@@ -3,7 +3,6 @@ import type { PublishPreview, PublishRequest, StepRun, WorkOrigin } from '@share
 import { api } from '@/api'
 import { Button } from '@/components/Button'
 import { Icon } from '@/components/Icon'
-import { Menu } from '@/components/Menu'
 import { Modal } from '@/components/Modal'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { errorMessage } from '@/lib/errors'
@@ -22,7 +21,7 @@ interface PublishScope {
 
 const Scope = createContext<PublishScope | null>(null)
 
-/** Lets any step under a run offer "Send to…" without threading props through the timeline. */
+/** Lets any step under a run offer to send its answer without threading props through the timeline. */
 export function PublishScopeProvider({ runId, origin, ready, children }: PublishScope & { children: ReactNode }) {
   const value = useMemo(() => ({ runId, origin, ready }), [runId, origin, ready])
   return <Scope.Provider value={value}>{children}</Scope.Provider>
@@ -106,7 +105,7 @@ The text is longer than the destination accepts, so it was cut. Only what is sho
 </Callout>
           ) : null}
           <pre className="publish__body" tabIndex={0} aria-label="Text that will be sent">{state.preview.body}</pre>
-          <p className="faint publish__note">Mentions such as @name can notify people when posted. Edit the step's output first if that is not what you want.</p>
+          <p className="muted">Mentions such as @name can notify people when posted. Edit the step's output first if that is not what you want.</p>
         </div>
       ) : null}
       {sendError ? (
@@ -118,35 +117,41 @@ The text is longer than the destination accepts, so it was cut. Only what is sho
   )
 }
 
-/**
- * "Send to…" for a whole run (its last finished step) or, with `step`, for that step's output.
- * Renders nothing outside a run, or while there is nothing to send.
- */
-export function SendToMenu({ step, size = 'md', variant = 'ghost' }: { step?: StepRun; size?: 'sm' | 'md'; variant?: 'secondary' | 'ghost' }) {
+/** Whether there is an answer that can be sent: the run's last one or, with `step`, that step's. */
+export function useCanSend(step?: StepRun): boolean {
+  const scope = useContext(Scope)
+  if (!scope?.ready) return false
+  return !step || (step.status === 'succeeded' && step.output.trim() !== '' && step.kind !== 'loop' && step.kind !== 'parallel')
+}
+
+/** Where to send the run's last answer or, with `step`, that step's. A place that is not set up says what is missing. */
+export function SendToDialog({ step, open, onClose }: { step?: StepRun; open: boolean; onClose(): void }) {
   const scope = useContext(Scope)
   const integrations = useCatalog((s) => s.settings.data?.integrations)
-  const [open, setOpen] = useState<{ request: PublishRequest; choice: PublishChoice } | null>(null)
-  if (!scope?.ready) return null
-  if (step && (step.status !== 'succeeded' || step.output.trim() === '' || step.kind === 'loop' || step.kind === 'parallel')) return null
-
-  const choices = publishChoices(scope.origin, integrations)
+  const [chosen, setChosen] = useState<{ request: PublishRequest; choice: PublishChoice } | null>(null)
+  if (!scope) return null
   return (
     <>
-      <Menu
-        label="Send output to…"
-        icon="send"
-        variant={variant}
-        size={size}
-        align={step ? 'end' : 'start'}
-        items={choices.map((choice) => ({
-          id: choice.id,
-          label: choice.disabledReason ? `${choice.label} (${choice.disabledReason})` : choice.label,
-          icon: choice.icon,
-          disabled: choice.disabledReason !== undefined,
-          onSelect: () => setOpen({ choice, request: publishRequest(scope.runId, choice.target, step?.path) })
-        }))}
-      />
-      <PublishDialog request={open?.request ?? null} choice={open?.choice ?? null} onClose={() => setOpen(null)} />
+      <Modal open={open} onClose={onClose} title="Send the answer to…" description="You see the exact text before anything is sent." size="sm" footer={<Button onClick={onClose}>Cancel</Button>}>
+        <ul className="publish__choices">
+          {publishChoices(scope.origin, integrations).map((choice) => (
+            <li key={choice.id}>
+              <Button
+                icon={choice.icon}
+                disabled={choice.disabledReason !== undefined}
+                onClick={() => {
+                  onClose()
+                  setChosen({ choice, request: publishRequest(scope.runId, choice.target, step?.path) })
+                }}
+              >
+                {choice.label}
+              </Button>
+              {choice.disabledReason ? <p className="field__hint">{choice.disabledReason}</p> : null}
+            </li>
+          ))}
+        </ul>
+      </Modal>
+      <PublishDialog request={chosen?.request ?? null} choice={chosen?.choice ?? null} onClose={() => setChosen(null)} />
     </>
   )
 }

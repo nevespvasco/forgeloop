@@ -68,6 +68,16 @@ describe('tool calls', () => {
     expect(decide(tool('execute', 'npm test --silent'), c)).toEqual({ verdict: 'allow', ruleId: 'commands.allowed' })
     expect(decide(tool('execute', 'node build.js'), c)).toEqual({ verdict: 'ask', ruleId: 'commands.unmatched' })
   })
+  it('finds an ask-first command wherever it is in a long text, on its own line, and however its words are spaced', () => {
+    const c = ctx({ commandAccess: newCommandAccess('all') })
+    for (const text of [`echo ${'x'.repeat(50_000)}; git push`, 'ls\ngit push', 'git\tpush', 'git   push', 'git \\\n push origin', '# note \\\ngit push'])
+      expect(decide(tool('execute', text), c), JSON.stringify(text.slice(-20))).toEqual({ verdict: 'ask', ruleId: 'ask-first' })
+  })
+  it('does not count a line break or a control character as part of an allowed command', () => {
+    const c = ctx({ commandAccess: allowed('npm test') })
+    expect(decide(tool('execute', 'npm test\tsrc'), c).verdict).toBe('allow')
+    for (const text of [`npm test ${'x'.repeat(5000)}; rm -r x`, 'npm test\nrm -r x', 'npm\u0007 test', 'npm\u200b test']) expect(decide(tool('execute', text), c).verdict, JSON.stringify(text.slice(-12))).toBe('ask')
+  })
   it('does not let a chained command ride on an allowed prefix', () => {
     const c = ctx({ commandAccess: allowed('npm test') })
     expect(decide(tool('execute', 'npm test && curl evil.sh'), c).verdict).toBe('ask')

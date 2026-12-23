@@ -12,6 +12,8 @@ import { WRONG_BASE_PREFIX } from '@shared/base-check'
 import { ADDRESS_IN_USE_MARK, NO_CHANGE_MARK, VERIFICATION_ERROR_PREFIX } from '@shared/autopilot-helpers'
 import { decideResume, decideWaiting, isPrerequisite, prerequisiteId, prerequisiteTitle } from '@autopilot/shared/prerequisites'
 import type { CheckName } from '@shared/base-checks'
+import { cleanSteer, STEER_MAX_QUEUED } from '@shared/steer'
+import { AppError } from '../../errors'
 import type { BasePort, BaseRefusalReason, JudgePort, ManagerPort, PrerequisitePort, PullRequestPort, QuotaPort, ReviewFix, RunPort, SourceTask, TaskSourcePort, TaskStorePort, WorktreePort } from './ports'
 
 /**
@@ -20,6 +22,7 @@ import type { BasePort, BaseRefusalReason, JudgePort, ManagerPort, PrerequisiteP
  * followed again, and "in production" is the promotion check's business.
  */
 
+const NOTHING_TO_WRITE_TO = 'This task is not running, so there is nothing to write to. It can be written to while it works, or when it is stopped.'
 export const AGENT_SIGNATURE = '— written by Forgeloop Autopilot'
 const DAY = 24 * 60 * 60 * 1000
 /** How long a task may say `working` with a run that has already ended before the end is read from the run (a lost event). */
@@ -83,6 +86,10 @@ export interface Lifecycle {
   reconcile(): Promise<void>
   block(row: TaskRow, reason: string): Promise<void>
   stop(projectId: string, taskId: string): Promise<void>
+  /**
+   * A stopped task goes on. A `message` goes with it: to the run that is resumed, to the new run when the task starts again, or to the next
+   * fix run when it has a pull request. One that nothing would read is refused with an `AppError`, and then nothing changed.
+   */
   resume(projectId: string, taskId: string, message?: string): Promise<void>
   /** A person says the checks that fail on the base are known: the task that waits for them starts again without running them (ADR-0150). */
   acceptInherited(projectId: string, taskId: string): Promise<void>
@@ -212,10 +219,32 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
     const handled = review ? [...(row.handledReviews ?? []), review.id].slice(-MAX_HANDLED_REVIEWS) : row.handledReviews
     await save(row, {
       phase: 'waiting-checks', fixRunId: runId, fixKind: kind, fixCounts: { checks: 0, review: 0, merge: 0, ...row.fixCounts, [kind]: (row.fixCounts?.[kind] ?? 0) + 1 }, fixStartErrors: 0, fixAttempts: attempts + 1, fixHeadSha: headSha, fixFinished: false,
+      messages: undefined, // this fix run has them
       ...(handled ? { handledReviews: handled } : {}),
       fixReview: review ? { id: review.id, comments: review.comments, ...(review.replyTo ? { replyTo: review.replyTo } : {}) } : undefined,
       reason: kind === 'merge' ? `Checking the change again after merging ${taskBase(row, config)} into it (attempt ${attempts + 1} of ${config.maxFixAttempts}).` : review ? `A fix run is working on a review (attempt ${attempts + 1} of ${config.maxFixAttempts}).` : `A fix run is working on the failing checks (attempt ${attempts + 1} of ${config.maxFixAttempts}).`
     })
+  }
+
+  /** The row's messages with one more; the oldest go past the cap, as in a run's own queue. */
+  const withMessage = (row: TaskRow, text: string | undefined): Pick<TaskRow, 'messages'> | undefined =>
+    text === undefined ? undefined : { messages: [...(row.messages ?? []), text].slice(-STEER_MAX_QUEUED) }
+
+  /**
+   * Why no fix run would read a message to this task's pull request, or `undefined` when one may. Writing never starts a run of its own, so
+   * a pull request with nothing to fix refuses it. What cannot be read now, or is not known yet, is left to `checkPullRequest`.
+   */
+  async function unreadable(row: TaskRow, pr: NonNullable<TaskRow['pullRequest']>): Promise<string | undefined> {
+    if (row.worktreeRemoved || !row.runId) return 'The message was not sent: the task\'s worktree was removed, so no fix run can start. Change the pull request by hand, or resume without a message to have it checked again.'
+    const state = await deps.pr.state(pr.repo, pr.number).catch(() => undefined)
+    if (!state) return undefined
+    if (state.state !== 'open') return `The message was not sent: the pull request is already ${state.state}, so no fix run will read it.`
+    if (state.checks === 'failure' || state.checks === 'pending') return undefined
+    const review = await deps.pr.reviewState(pr.repo, pr.number).catch(() => undefined)
+    if (review?.mergeable !== 'clean') return undefined
+    const config = await deps.store.getConfig(row.projectId)
+    const asked = await deps.pr.nextReviewFix(pr.repo, pr.number, row.handledReviews ?? [], config.reviewers).catch(() => 'unknown' as const)
+    return asked ? undefined : 'The message was not sent: nothing is failing on the pull request, so no fix run is coming to read it. Leave it as a review on the pull request, which starts one, or resume without a message.'
   }
 
   /** Open pull requests of the same project that were opened before this one and change some of the same files. */
@@ -324,12 +353,19 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
       return
     }
     // A submitted review that asks for work starts one fix run (ADR-0104). It counts as one attempt, like a fix for failing checks.
-    const asked = await deps.pr.nextReviewFix(pr.repo, pr.number, row.handledReviews ?? [], config.reviewers).catch(() => undefined)
+    let reviewsRead = true
+    const asked = await deps.pr.nextReviewFix(pr.repo, pr.number, row.handledReviews ?? [], config.reviewers).catch(() => void (reviewsRead = false))
     if (asked) {
       const attempts = row.fixAttempts ?? 0
       if (attempts >= config.maxFixAttempts) return block(current, `Review comments still ask for changes after ${attempts} fix attempts.`)
       await startFix(current, state.headSha, attempts, config, () => deps.pr.startReviewFix(current, asked), asked)
       return
+    }
+    // A message was waiting for a fix run and none is needed any more: the pull request is not merged as if it had been read.
+    if (row.messages?.length) {
+      if (!reviewsRead || review.mergeable === 'unknown') return
+      current = await save(current, { messages: undefined })
+      return block(current, 'Nothing is failing on the pull request any more, so no fix run started and your message was not read. Leave it as a review on the pull request, which starts one, or resume to go on without it.')
     }
     // The checks and the review are read in two calls: if the head moved between them, the checks belong to another commit than the one
     // that would be merged, and the gate would judge the new commit on the old one's results.
@@ -478,7 +514,7 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
       const row = await byRun(runId)
       if (!row || row.fixRunId === runId) return
       const config = await deps.store.getConfig(row.projectId)
-      const next = await save(row, { phase: 'waiting-checks', pullRequest: { repo: pr.repo, number: pr.number }, pullRequestUrl: pr.url, needsPerson, reason: undefined })
+      const next = await save(row, { phase: 'waiting-checks', pullRequest: { repo: pr.repo, number: pr.number }, pullRequestUrl: pr.url, needsPerson, messages: undefined, reason: undefined })
       await say(next, `Opened a pull request: ${pr.url}`)
       await move(next, config, 'pr-opened')
     },
@@ -566,10 +602,10 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
 
     async steer(projectId, taskId, message) {
       const row = (await deps.store.tasks(projectId)).find((r) => r.taskId === taskId)
-      if (!row) throw new Error('This task is not known.')
+      if (!row) throw new AppError('This task is not known.', 'not-found')
       if (row.phase === 'working' && row.runId) return deps.runs.steer(row.runId, message)
       if (row.phase === 'paused' || row.phase === 'blocked') return api.resume(projectId, taskId, message)
-      throw new Error('This task is not running, so there is nothing to write to. It can be written to while it works, or when it is stopped.')
+      throw new AppError(NOTHING_TO_WRITE_TO, 'invalid')
     },
 
     async acceptInherited(projectId, taskId) {
@@ -580,11 +616,22 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
 
     async resume(projectId, taskId, message) {
       let row = (await deps.store.tasks(projectId)).find((r) => r.taskId === taskId)
-      if (!row || (row.phase !== 'paused' && row.phase !== 'blocked' && row.phase !== 'waiting-prerequisite')) return
+      const text = message === undefined ? undefined : cleanSteer(message)
+      if (message !== undefined && text === undefined) throw new AppError('The message is empty.', 'invalid')
+      if (!row || (row.phase !== 'paused' && row.phase !== 'blocked' && row.phase !== 'waiting-prerequisite')) {
+        if (text === undefined) return
+        throw row ? new AppError(NOTHING_TO_WRITE_TO, 'invalid') : new AppError('This task is not known.', 'not-found')
+      }
+      // A message nothing would read is refused before anything changes.
+      if (text !== undefined && row.pullRequest && row.phase !== 'waiting-prerequisite') {
+        const why = await unreadable(row, row.pullRequest)
+        if (why) throw new AppError(why, 'invalid')
+      }
+      const told = withMessage(row, text)
       // A person's press on a task that waits for the base starts it again now, on the base as it is, and gives it its resumes back (ADR-0150).
       if (row.phase === 'waiting-prerequisite') {
         await deps.worktrees.remove(row).catch(() => undefined)
-        return void (await requeue(row, { waitsFor: undefined, waitedOn: undefined, resumes: 0, worktreeRemoved: undefined }, 'Started again by a person, on the base as it is now.'))
+        return void (await requeue(row, { waitsFor: undefined, waitedOn: undefined, resumes: 0, worktreeRemoved: undefined, ...told }, 'Started again by a person, on the base as it is now.'))
       }
       // A person's press gives the task its automatic resumes back (ADR-0150).
       if (row.resumes) row = await save(row, { resumes: 0 })
@@ -592,7 +639,7 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
       if (row.pullRequest) {
         // Blocking made the pull request a draft, and the merge gate refuses a draft: it is made ready again, or the task would wait for ever.
         if (row.phase === 'blocked') await deps.pr.markReady(row.pullRequest.repo, row.pullRequest.number).catch(() => undefined)
-        await save(row, { phase: 'waiting-checks', reason: undefined, blockedAt: undefined, fixRunId: undefined, fixAttempts: 0, fixStartErrors: 0, fixFinished: undefined, fixHeadSha: undefined, pendingSince: undefined })
+        await save(row, { phase: 'waiting-checks', reason: undefined, blockedAt: undefined, fixRunId: undefined, fixAttempts: 0, fixStartErrors: 0, fixFinished: undefined, fixHeadSha: undefined, pendingSince: undefined, ...told })
         return void deps.afterTerminal?.()
       }
       // One without goes on where its run stopped (ADR-0113): the steps and rounds that finished are kept, the work stays in its worktree.
@@ -603,18 +650,19 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
       const wrongBase = row.runId && stopped === 'failed' ? await deps.base?.report(row.runId).catch(() => undefined) : undefined
       if (wrongBase) {
         await deps.worktrees.remove(row).catch(() => undefined)
-        return void (await requeue(row, { baseMoves: 0 }, 'Started again from the beginning: the last run stopped because the code was on another branch.'))
+        return void (await requeue(row, { baseMoves: 0, ...told }, 'Started again from the beginning: the last run stopped because the code was on another branch.'))
       }
       if (!row.runId || row.worktreeRemoved || (stopped !== 'failed' && stopped !== 'cancelled')) {
         const why = row.runId && row.worktreeRemoved ? 'Its worktree was removed, so the task starts again from the beginning.' : undefined
         // A new attempt gets a new request id, or the run manager would hand back the finished run of the last one (the task would then
         // wait for ever for an end that has already been seen). The source goes back to a ready state too: intake only reads ready tasks.
-        return void (await requeue(row, {}, why))
+        return void (await requeue(row, { ...told }, why))
       }
       // A refusal (the daily limits, a worktree that is gone) leaves the task as it is and tells the person why.
-      const resumed = await deps.runs.resume(row.runId, message)
+      const resumed = await deps.runs.resume(row.runId, text)
+      // The resumed run has the message; the row keeps it for a run that would have to start from the beginning before the pull request opens.
       // A warning about a failure resumed again and again stays on the task while it works: it is the only place a task note shows it.
-      const working = await save(row, { phase: 'working', held: undefined, reason: resumed.warning?.slice(0, 500), blockedAt: undefined, runId: resumed.runId, fixRunId: undefined, fixAttempts: 0 })
+      const working = await save(row, { phase: 'working', held: undefined, reason: resumed.warning?.slice(0, 500), blockedAt: undefined, runId: resumed.runId, fixRunId: undefined, fixAttempts: 0, ...told })
       const config = await deps.store.getConfig(row.projectId)
       const source = deps.source(row.projectId)
       const task = ref(working)

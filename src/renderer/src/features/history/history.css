@@ -1,238 +1,80 @@
-.history__layout {
-  display: grid;
-  grid-template-columns: var(--split, 26rem) 0 minmax(0, 1fr);
-  flex: 1;
-  min-height: 0;
-  column-gap: calc(var(--space-6) / 2);
-  width: 100%;
-  max-width: var(--content-width);
-  margin: var(--space-5) auto 0;
-  padding: 0 var(--space-6) var(--space-4);
+/* ---------- History: the list ---------- */
+.history__search {
+  width: 24rem;
 }
-.history__list,
-.history__pane {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
+.history__filters .select {
+  width: auto;
+  max-width: 14rem;
 }
-.history__list .toolbar {
-  flex: none;
-}
-.history__limit {
-  padding: var(--space-3);
-  text-align: center;
-}
-.history__run {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  min-width: 0;
-  white-space: nowrap;
-}
-.history__factory {
-  flex: 0 1 auto;
-  max-width: 45%;
-}
-.history__task {
-  flex: 1 1 0;
-  min-width: 0;
-}
-.history__figures {
-  flex: none;
-  font-size: var(--text-xs);
-}
-/* The kit's table keeps a 640px floor in a narrow box; the list pane is narrower than that, and a row fits on one line instead. */
-.history__table > table {
-  min-width: 0;
-}
-.history__run a {
-  color: var(--text);
-  font-weight: 600;
-}
-.history__task {
-  color: var(--text-muted);
+.history__selection {
   font-size: var(--text-sm);
+  background: var(--bg-active);
 }
-.history__pane {
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  overflow: hidden;
-}
-.history__detail {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
-}
-.history__detail-bar {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.5rem 0.75rem 0 1rem;
-  border-bottom: 1px solid var(--border);
-}
-.history__detail-bar .tabs {
-  border-bottom: 0;
-  margin-bottom: -1px;
-}
-.history__back {
-  display: none;
-  align-items: center;
-  color: var(--text-muted);
-  white-space: nowrap;
-}
-.history__detail-body {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 1rem;
-}
-.history__pane > .empty {
-  margin: auto;
-}
-
-.audit {
-  display: flex;
-  flex-direction: column;
-  gap: 0.625rem;
-}
-.audit__bar {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-}
-.audit__table-wrap {
-  overflow: auto;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
-.audit__table {
-  width: 100%;
-  max-width: none;
-}
-.audit__table > table {
-  min-width: 0;
-}
-.audit__json {
-  margin: 0.375rem 0 0;
-  padding: 0.625rem 0.75rem;
-  max-height: 24rem;
-  overflow: auto;
-  font-size: var(--text-xs);
-  background: var(--code-bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
-
-@media (max-width: 62rem) {
-  .history__layout > .splitter {
-    display: none;
-  }
-  .history__layout {
-    grid-template-columns: minmax(0, 1fr);
-    padding-inline: var(--space-5);
-  }
-  .history--detail .history__list {
-    display: none;
-  }
-  .history:not(.history--detail) .history__pane {
-    display: none;
-  }
-  .history__back {
-    display: inline-flex;
-  }
-}
-
-/* The list column is narrow: search on its own row, filters side by side below it. */
-.history__list .toolbar .search {
-  flex: 1 1 14rem;
-  max-width: none;
-}
-.history__list .toolbar .select {
-  /* Two to a row once there are more than three filters. */
-  flex: 0 1 8rem;
-  min-width: 6rem;
-}
-
-/* ---------- Run meta, cost and search hits ---------- */
-.history__meta {
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
-  flex-wrap: nowrap;
-  min-width: 0;
-  flex: 0 1 auto;
-}
-.history__meta .badge {
+.history__check {
+  display: inline-flex;
   flex: none;
+  padding-left: var(--space-3);
 }
-.history__models {
-  min-width: 0;
-  flex: 0 1 auto;
-  font-size: var(--text-xs);
+.history .status-icon--success {
   color: var(--text-faint);
 }
-.history__models > svg {
-  vertical-align: -2px;
+.history .cost {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
 }
-.history__hits {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 0.5rem;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+/* The figures line up from row to row. */
+.history__cost,
+.history__took,
+.history__when {
+  width: 4rem;
+  text-align: right;
 }
-.history__hits-count {
-  margin: 0.125rem 0.375rem 0.5rem;
+.history__when {
+  width: 5rem;
 }
-.history__hit-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
+.history__note {
   margin: 0;
-  padding: 0;
-  list-style: none;
+  padding: var(--space-3) var(--page-pad) var(--space-1);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
 }
-.hit {
-  border: 1px solid transparent;
-  border-radius: var(--radius);
+.history__wait {
+  padding: var(--space-4) var(--page-pad);
 }
-.hit:hover {
-  background: var(--bg-hover);
+@container page (max-width: 64rem) {
+  .history__search {
+    width: 16rem;
+  }
 }
-.hit.is-selected {
-  background: var(--bg-active);
-  border-color: var(--border-strong);
+@container page (max-width: 44rem) {
+  .history__cost,
+  .history__took {
+    display: none;
+  }
 }
-.hit__link {
-  display: flex;
+@container page (max-width: 34rem) {
+  .history__search {
+    width: 11rem;
+  }
+}
+
+/* ---------- Search results ---------- */
+.row__main.hit {
   flex-direction: column;
-  gap: 0.25rem;
-  padding: 0.5rem 0.625rem;
-  color: var(--text);
+  align-items: stretch;
+  gap: var(--space-1);
+  padding-block: var(--space-2);
 }
 .hit__head {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.125rem 0.5rem;
+  align-items: baseline;
+  gap: var(--space-3);
   min-width: 0;
-}
-.hit__factory {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 100%;
-  font-weight: 600;
-}
-.hit__head .faint {
-  white-space: nowrap;
 }
 .hit__snippet {
   display: -webkit-box;
+  max-width: 60rem;
   overflow: hidden;
   font-size: var(--text-sm);
   color: var(--text-muted);
@@ -245,24 +87,6 @@
   color: var(--text);
   background: var(--highlight);
   border-radius: 2px;
-}
-
-.history__selection {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  flex: none;
-  margin-bottom: var(--space-2);
-  padding: var(--space-1) var(--space-3);
-  font-size: var(--text-sm);
-  background: var(--bg-active);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
-.audit__none {
-  margin: 0;
-  padding: var(--space-4) var(--space-3);
 }
 
 /* ---------- Compare two runs ---------- */
@@ -312,58 +136,4 @@
 }
 .compare__title {
   font-weight: 600;
-}
-.history__table {
-  width: 100%;
-  max-width: none;
-}
-.history__run.is-archived {
-  opacity: 0.6;
-}
-
-/*
- * One line per run in a pane of any width. The table's own box is the container (the kit marks it `@container`):
- * the models go first when it is narrow, then the badges and the time, so the factory and the task stay readable.
- */
-@container (max-width: 56rem) {
-  .history__models {
-    display: none;
-  }
-}
-@container (max-width: 40rem) {
-  .history__when {
-    display: none;
-  }
-}
-@container (max-width: 28rem) {
-  .history__meta {
-    display: none;
-  }
-}
-
-/* The whole row is the link: the name's hit area is stretched over the row (a row that only answers on its name is easy to miss). */
-.history__table tbody tr {
-  position: relative;
-  cursor: pointer;
-}
-.history__table tbody tr:hover {
-  background: var(--bg-hover);
-}
-.history__factory::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-}
-.history__table tbody tr input,
-.history__table tbody tr button {
-  position: relative;
-  z-index: 1;
-}
-
-/* The status column holds only an icon: no ellipsis after it, and room for the cell's own padding. */
-.history__table td:first-child,
-.history__table th:first-child {
-  overflow: visible;
-  text-overflow: clip;
-  padding-inline: 0.75rem 0.25rem;
 }

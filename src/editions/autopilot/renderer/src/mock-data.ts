@@ -33,6 +33,26 @@ interface TaskSeed {
   reason?: string
   /** The specs could not start on a taken address: the loop stopped by itself, with no pull request (ADR-0169). */
   addressTaken?: true
+  waitsFor?: string[]
+  needsPerson?: TaskRow['needsPerson']
+  held?: true
+}
+
+/** What the app would have recorded for the commit of the task's pull request (ADR-0105). */
+const mockEvidence = (seed: TaskSeed, now: number): NonNullable<TaskRow['evidence']>[number] => {
+  const failed = seed.needsPerson ?? (seed.phase === 'blocked' ? (['baseline'] as const) : [])
+  const checks = (['baseline', 'acceptance', 'review', ...seed.checks.map((c) => (c === 'perf' ? 'performance' : c))] as NonNullable<TaskRow['evidence']>[number]['passed']).filter((c) => !(failed as readonly string[]).includes(c))
+  return {
+    sha: `${seed.pr}a3f9c41e07b2d58c6f1e9a4b7d2c0e8f5a6b1c3`.slice(0, 40).padEnd(40, '0'),
+    at: now,
+    source: seed.fixes ? 'fix' : 'work',
+    passed: checks,
+    failed: [...failed],
+    warnings: seed.id === 'ENG-38' ? ['The default page size changed from 50 to 100, which the task does not ask for.'] : [],
+    paths: seed.id.startsWith('ENG') ? ['src/invoices/list.ts', 'src/invoices/cursor.ts', 'tests/invoices/list.test.ts', 'docs/api/invoices.md'] : ['src/invoices/Tabs.tsx', 'src/lib/route.ts', 'e2e/tabs.spec.ts'],
+    risk: seed.id.startsWith('ENG') ? 'medium' : 'low',
+    riskReasons: seed.id.startsWith('ENG') ? ['Changes an API other programs use'] : []
+  }
 }
 
 /** The engine's line for a check that could not start, as the real loop writes it. */
@@ -78,6 +98,9 @@ const SEEDS: ProjectSeed[] = [
       { id: 'WEB-20', title: 'Navbar without Home, and Home as an overview', phase: 'waiting-review', size: 'S', ago: 60, pr: 91, checks: ['ui'], did: 'The Home link is gone; / shows the movies and series overview.', reason: 'Waiting for feature/new-navbar to land on develop: the pull request targets it until then. Started again from feature/new-navbar: the code this task changes is not on develop yet.' },
       { id: 'WEB-22', title: 'Sort the invoices table by any column', phase: 'blocked', size: 'M', ago: 75, checks: ['ui'], did: 'Each header sorts its column; the choice is kept in the address.', found: 'The empty state has no heading.', addressTaken: true, reason: MOCK_ADDRESS_STOP },
       { id: 'WEB-15', title: 'Keyboard shortcuts for the invoice list', phase: 'paused', size: 'S', ago: 400, checks: ['ui'], did: 'j/k to move, Enter to open, / to search.', reason: 'Stopped by you.' },
+      { id: 'WEB-24', title: 'Filter invoices by customer', phase: 'waiting-prerequisite', size: 'S', ago: 95, checks: ['ui'], did: 'A customer filter above the table.', reason: 'The lint check fails on the integration branch itself. A task to fix it runs first; this one goes back to work when it is done.', waitsFor: ['PREREQ-lint'] },
+      { id: 'WEB-26', title: 'Remember the last opened tab', phase: 'waiting-review', size: 'S', ago: 210, pr: 93, checks: ['ui'], did: 'The last tab is kept in the address.', reason: 'It waits for you to decide and merge it: Code review did not agree at the end. The description says what is open.', needsPerson: ['review'] },
+      { id: 'PREREQ-lint', title: 'Make the lint check pass on develop', phase: 'queued', size: 'S', checks: [], did: '', reason: 'Made to put the lint check right on the integration branch, for WEB-24.' },
       { id: 'WEB-14', title: 'Show failed payments in red on the dashboard', phase: 'merged', size: 'M', ago: 2900, pr: 84, checks: ['ui'], readers: ['The dashboard table is src/dashboard/Payments.tsx.', 'Statuses come from the payments API.'], did: 'Failed rows in red with the reason on hover.' },
       { id: 'WEB-12', title: 'Show the invoice status on the dashboard', phase: 'promoted', size: 'S', ago: 8700, pr: 80, checks: ['ui'], did: 'A status badge per invoice, with the same colours as the API docs.' },
       { id: 'WEB-9', title: 'Translate the checkout into Portuguese', phase: 'promoted', size: 'M', ago: 15_800, pr: 74, fixes: 1, checks: ['ui'], readers: ['Strings are in src/i18n/en.json.', 'The checkout has 42 strings.'], did: 'pt-PT translations and a language switch in the footer.', found: 'Two strings overflowed the pay button.' },
@@ -90,6 +113,7 @@ const SEEDS: ProjectSeed[] = [
     repo: 'acme/mobile-app',
     tasks: [
       { id: 'MOB-8', title: 'Offline cache for the invoice list', phase: 'working', size: 'L', ago: 4, checks: ['data', 'ui', 'perf'], readers: ['The list loads in src/screens/Invoices.tsx.', 'SQLite is available through expo-sqlite.', 'Sync runs on app start only.'], did: '', live: 'Reading how the list loads and when it syncs…' },
+      { id: 'MOB-9', title: 'Show the VAT number on the receipt', phase: 'paused', size: 'S', ago: 180, checks: ['ui'], did: 'The receipt shows the VAT number.', reason: 'The provider refused the request: the weekly limit is reached.', held: true },
       { id: 'MOB-6', title: 'Push notification when a payment fails', phase: 'merged', size: 'M', ago: 4400, pr: 41, checks: ['security', 'ui'], readers: ['Notifications go through src/push/index.ts.', 'Payment events arrive over the websocket.'], did: 'A notification with the amount and a link to the invoice.' },
       { id: 'MOB-4', title: 'Biometric sign-in', phase: 'promoted', size: 'L', ago: 13_100, pr: 37, fixes: 1, checks: ['security', 'ui'], readers: ['Sign-in is src/auth/SignIn.tsx.', 'Tokens are in the secure store.', 'No biometric library yet.'], did: 'Face ID / fingerprint unlocks the stored token; a fallback to the password.', found: 'The token was readable before the biometric check passed.' },
       { id: 'MOB-3', title: 'Crash on Android 12 when opening a PDF', phase: 'promoted', size: 'S', ago: 23_200, pr: 35, checks: ['ui'], did: 'Opens PDFs through a content URI instead of a file path.' }
@@ -145,9 +169,16 @@ export function mockWorld(now: number): MockWorld {
     for (const seed of project.tasks) {
       const row: TaskRow = { projectId: project.id, taskId: seed.id, title: seed.title, phase: seed.phase, size: seed.size, updatedAt: now - (seed.ago ?? 6) * 60_000 }
       if (seed.reason) row.reason = seed.reason
+      if (seed.waitsFor) row.waitsFor = seed.waitsFor
+      if (seed.needsPerson) row.needsPerson = seed.needsPerson
+      if (seed.held) row.held = true
+      if (seed.pr) row.evidence = [mockEvidence(seed, now)]
+      if (!seed.id.startsWith('PREREQ')) row.url = `https://linear.app/acme/issue/${seed.id}`
       if (STATE[seed.phase]) row.agentState = STATE[seed.phase] as string
       if (seed.ago !== undefined) {
         const made = taskRun(project, seed, now)
+        // The last review did not agree after everything had passed (ADR-0176): what it said is on the loop's own record.
+        if (seed.needsPerson && made.stepRuns.length) made.stepRuns.push({ ...(made.stepRuns[made.stepRuns.length - 1] as StepRun), stepId: 'verify', path: 'verify', title: 'Verify until everything passes', kind: 'loop', status: 'succeeded', output: '', loopEnd: { reason: 'held', iterations: 2, held: [{ category: 'review', findings: ['The tab is kept in the address, but a link opened in a new window still starts on the first tab.', 'No test covers an address with a tab that no longer exists.'] }] } })
         runs.set(made.id, made)
         summaries.push(summaryOf(made, project.id))
         row.runId = made.id
@@ -162,9 +193,10 @@ export function mockWorld(now: number): MockWorld {
             runs.set(fix.id, fix)
             summaries.push(summaryOf(fix, project.id))
             // Like the real backend: a fix run that failed stays linked to a blocked task, so its page can show where it broke.
+            if (live) row.fixFinished = false
             if (live || (seed.phase === 'blocked' && attempt === seed.fixes)) row.fixRunId = fix.id
           }
-          if (seed.fixes) row.fixAttempts = seed.fixes
+          if (seed.fixes) Object.assign(row, { fixAttempts: seed.fixes, fixCounts: { checks: seed.fixes, review: 0, merge: 0 } })
         }
         if (seed.phase === 'waiting-review' || seed.phase === 'merged' || seed.phase === 'promoted') row.reviewersRequested = true
         if (seed.phase === 'merged' || seed.phase === 'promoted') {
@@ -190,7 +222,12 @@ export function mockWorld(now: number): MockWorld {
         const cost = Math.round((0.4 + rnd() * 2.2) * 100) / 100
         const at = new Date(day).setHours(9 + Math.floor(rnd() * 8), Math.floor(rnd() * 60), 0, 0)
         const fix = rnd() < 0.22
-        summaries.push({ id: `older-${project.id}-${back}-${n}`, startedAt: at, usage: { inputTokens: Math.round(cost * 44_000), outputTokens: Math.round(cost * 6_000), costUsd: fix ? Math.round(cost * 35) / 100 : cost }, trigger: fix ? 'ci' : 'autopilot', projectId: project.id, requestId: `autopilot-${project.id}-older-${back}-${n}` })
+        // Like the real runs: a fix comes from its pull request (numbers below every pull request on the board), a task run from its request id.
+        const number = 30 - back
+        const from: Pick<UsageRun, 'origin' | 'requestId'> = fix
+          ? { origin: { ref: { source: 'github', kind: 'pr', repo: project.repo, number }, title: `Older work ${number}`, url: `https://github.com/${project.repo}/pull/${number}` } }
+          : { requestId: `autopilot-${project.id}-older-${back}-${n}` }
+        summaries.push({ id: `older-${project.id}-${back}-${n}`, startedAt: at, usage: { inputTokens: Math.round(cost * 44_000), outputTokens: Math.round(cost * 6_000), costUsd: fix ? Math.round(cost * 35) / 100 : cost }, trigger: 'autopilot', projectId: project.id, ...from })
       }
     }
   }
@@ -237,7 +274,7 @@ function summaryOf(run: Run, projectId: string): UsageRun {
   return { id: run.id, startedAt: run.startedAt, usage: run.usage, trigger: run.trigger, projectId, ...(run.requestId ? { requestId: run.requestId } : {}), ...(run.origin ? { origin: run.origin } : {}) }
 }
 
-type PlannedStep = { id: string; title: string; kind: string; steps?: PlannedStep[] }
+type PlannedStep = { id: string; title: string; kind: string; verifies?: string; steps?: PlannedStep[] }
 
 /** The slices a large task of the mock is cut into (ADR-0133). */
 const MOCK_SLICES = ['Data model and migration', 'Core logic with its tests', 'API surface and validation', 'Docs and the last edge cases']
@@ -261,7 +298,7 @@ function taskRun(project: ProjectSeed, seed: TaskSeed, now: number): Run {
           { id: 'build', title: 'Build slice by slice', kind: 'loop', steps: [{ id: 'slice', title: 'Build the next slice', kind: 'generate' }, { id: 'slice-check', title: 'Project checks for this slice', kind: 'command' }] }
         ]
       : [{ id: 'implement', title: 'Implement the task', kind: 'generate' }]),
-    { id: 'verify', title: 'Verify until everything passes', kind: 'loop', steps: [{ id: 'fixes', title: 'Fix what the last round found', kind: 'refine' }, { id: 'baseline', title: 'Project checks', kind: 'command' }, ...checks] },
+    { id: 'verify', title: 'Verify until everything passes', kind: 'loop', steps: [{ id: 'fixes', title: 'Fix what the last round found', kind: 'refine' }, { id: 'baseline', title: 'Project checks', kind: 'command' }, ...(seed.addressTaken ? [{ id: 'changed-specs', title: 'End-to-end specs of the change', kind: 'command' as const }] : []), ...checks, ...(seed.needsPerson ? [{ id: 'review', title: 'Code review', kind: 'review', verifies: 'review' }] : [])] },
     { id: 'pr', title: 'Open the pull request', kind: 'pull-request' }
   ]
 
@@ -331,7 +368,7 @@ function taskRun(project: ProjectSeed, seed: TaskSeed, now: number): Run {
       add(p('changed-specs'), 'End-to-end specs of the change', 'command', '', 2, 0, 'Error: http://127.0.0.1:4010/control/health is already used, make sure that nothing is running on the port/url or set reuseExistingServer:true in config.webServer.\nexit code: 1', { iteration: round, exitCode: 1 } as Partial<StepRun>)
       t += 2000
     }
-    checks.forEach((c, i) => {
+    ;[...checks, ...(seed.needsPerson ? [{ id: 'review', title: 'Code review', kind: 'review' }] : [])].forEach((c, i) => {
       const seconds = c.kind === 'command' ? vary(130) : vary(70)
       const failing = round === 1 && seed.found && i === 0
       add(p(c.id), c.title, c.kind, 'sonnet', seconds, c.kind === 'command' ? vary(0.11) : vary(0.12), failing ? '' : c.id === 'ui-run' ? 'Took 3 screenshots: light, dark and a narrow width. Nothing out of place.' : 'No findings.', {
@@ -378,7 +415,7 @@ function promptPartsOf(input: number, model: string, taskId: string): { promptPa
   return { promptParts, ...(reports ? { context: { used: Math.min(input, 190_000), size: 200_000 } } : {}) }
 }
 
-/** A fix of failing checks: the fix factory (a fix, then the project checks), started by the checks of the pull request. */
+/** A fix of failing checks: the fix factory (a fix, then the project checks), started from the pull request with the trigger every run of the edition has. */
 function fixRun(project: ProjectSeed, seed: TaskSeed, attempt: number, at: number, now: number, live: boolean): Run {
   const rnd = random(`${seed.id}/fix/${attempt}`)
   const start = live ? now - 6 * 60_000 : at
@@ -402,8 +439,9 @@ function fixRun(project: ProjectSeed, seed: TaskSeed, attempt: number, at: numbe
     startedAt: start,
     ...(live ? {} : { finishedAt: fixDone + 90_000 }),
     status: live ? 'running' : failedForGood ? 'failed' : 'succeeded',
-    trigger: 'ci',
+    trigger: 'autopilot',
     projectId: project.id,
+    requestId: `ci-fix:${project.repo}#${seed.pr}:${attempt}`,
     origin: { ref: { source: 'github', kind: 'pr', repo: project.repo, number: seed.pr as number }, title: seed.title, url: `https://github.com/${project.repo}/pull/${seed.pr}` },
     stepRuns,
     usage: { inputTokens: Math.round(tokens * 0.9), outputTokens: Math.round(tokens * 0.1), costUsd: fixCost }

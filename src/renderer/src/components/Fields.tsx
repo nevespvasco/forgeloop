@@ -3,9 +3,9 @@ import { FieldInput, FieldSelect, FieldTextarea, SegmentedControl as KitSegmente
 
 interface FieldProps {
   label: string
-  /** Helper text, shown in a tooltip next to the label (and read by screen readers as the control's description). */
-  hint?: string
-  /** A longer explanation, shown in the same tooltip. */
+  /** One short line under the control: what will happen, or what the value means. Leave it out when the label already says it. */
+  hint?: ReactNode
+  /** Background nobody needs in order to decide, in a tooltip beside the label. A consequence never goes here (ADR-0177). */
   info?: string
   error?: string
   /** Receives the generated id so the label is bound to the control. */
@@ -17,7 +17,6 @@ export function Field({ label, hint, info, error, children, className }: FieldPr
   const id = useId()
   const noteId = `${id}-note`
   const hasNote = !!(error || hint)
-  const tip = [hint, info].filter(Boolean).join(' ')
   // The control is rendered by the caller, so the link to its hint or error is made here, once it exists.
   // The caller may have set its own aria-describedby (an input's own error): add to it, never replace it.
   useEffect(() => {
@@ -32,16 +31,16 @@ export function Field({ label, hint, info, error, children, className }: FieldPr
   }, [id, noteId, hasNote, error])
   return (
     <div className={`field${className ? ` ${className}` : ''}`}>
-      {tip ? (
+      {info ? (
         <div className="field__head">
           <label className="field__label" htmlFor={id}>{label}</label>
-          <InfoTip text={tip} topic={label} />
+          <InfoTip text={info} topic={label} />
         </div>
       ) : (
         <label className="field__label" htmlFor={id}>{label}</label>
       )}
       {children(id)}
-      {error ? <p id={noteId} className="field__error" role="alert">{error}</p> : hint ? <span id={noteId} className="sr-only">{hint}</span> : null}
+      {error ? <p id={noteId} className="field__error" role="alert">{error}</p> : hint ? <p id={noteId} className="field__hint">{hint}</p> : null}
     </div>
   )
 }
@@ -60,16 +59,14 @@ interface SwitchProps {
   checked: boolean
   onChange(checked: boolean): void
   label: string
-  /** Helper text, shown in a tooltip next to the label. */
-  description?: string
-  /** A longer explanation, shown in the same tooltip. */
+  /** One short line under the label: what switching it does. Leave it out when the label already says it. */
+  description?: ReactNode
+  /** Background nobody needs in order to decide, in a tooltip beside the label. */
   info?: string
   disabled?: boolean
-  /** Show the description under the label instead of keeping it in the tooltip and for screen readers only. */
-  showDescription?: boolean
 }
 
-export function Switch({ checked, onChange, label, description, info, disabled, showDescription }: SwitchProps) {
+export function Switch({ checked, onChange, label, description, info, disabled }: SwitchProps) {
   const labelId = useId()
   const descriptionId = useId()
   return (
@@ -77,9 +74,9 @@ export function Switch({ checked, onChange, label, description, info, disabled, 
       <div className="switch-row__text">
         <span className="switch-row__title">
           <span id={labelId} className="switch-row__label">{label}</span>
-          {(description && !showDescription) || info ? <InfoTip text={[showDescription ? undefined : description, info].filter(Boolean).join(' ')} topic={label} /> : null}
+          {info ? <InfoTip text={info} topic={label} /> : null}
         </span>
-        {description ? <span id={descriptionId} className={showDescription ? 'switch-row__description' : 'sr-only'}>{description}</span> : null}
+        {description ? <span id={descriptionId} className="switch-row__description">{description}</span> : null}
       </div>
       <ToggleSwitch checked={checked} onChange={onChange} aria-labelledby={labelId} aria-describedby={description ? descriptionId : undefined} disabled={disabled} />
     </div>

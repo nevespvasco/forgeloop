@@ -156,6 +156,10 @@ describe('runs board', () => {
     expect(merged.map((r) => r.id).sort()).toEqual(['a', 'b'])
   })
 
+  it('leaves out a run that ended and is not in the list: it was archived or deleted', () => {
+    expect(overlayLive([run('a', 'succeeded', 5)], { gone: run('gone', 'succeeded', 9) }).map((r) => r.id)).toEqual(['a'])
+  })
+
   it('keeps only the live runs of the chosen project, found through their factory', () => {
     const live = {
       a: { ...run('a', 'running', 1), factoryId: 'f1' },
@@ -245,7 +249,7 @@ describe('publish choices for Obsidian', () => {
 
 describe('routes, events and lint for the new pages', () => {
   it('round-trips the work page and the integrations section', () => {
-    const routes: Route[] = [{ page: 'work' }, { page: 'work', tab: 'inbox' }, { page: 'work', tab: 'board' }, { page: 'settings', section: 'integrations' }]
+    const routes: Route[] = [{ page: 'work' }, { page: 'settings', section: 'integrations' }]
     for (const route of routes) expect(parseHash(`#${routePath(route)}`)).toEqual(route)
     expect(parseHash('#/work/nope')).toEqual({ page: 'work' })
   })

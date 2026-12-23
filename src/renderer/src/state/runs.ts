@@ -98,8 +98,10 @@ function announce(event: RunEvent): void {
   const live = useRuns.getState().live[event.runId]
   const where = live?.run.factoryName ?? 'a run'
   if (event.type === 'approval.requested') {
+    // The question is on this page already; a toast would only cover its buttons.
+    if (window.location.hash.includes(event.runId) || window.location.hash.startsWith('#/needs-you')) return
     const what = event.gate === 'command' ? `${event.step.title} in ${where} is asking to run a command.` : event.gate === 'condition' ? `The AI is not sure about a condition in ${event.step.title} (${where}).` : `${event.step.title} in ${where} is waiting for you.`
-    toast.warning('Approval needed', what, {
+    toast.warning('Needs you', what, {
       label: 'Review',
       run: () => openRun(live?.run.factoryId, event.runId)
     })

@@ -20,14 +20,15 @@ function subscribe<T>(channel: string, listener: (payload: T) => void): () => vo
 
 /**
  * `window.factory`: the request methods come from the shared method table (`BRIDGE_METHODS`, checked against `FactoryApi`
- * at build time, so a missed method fails the build), plus the four push channels.
+ * at build time, so a missed method fails the build), plus the four push channels and the one-way `setUnsaved`.
  */
 const api: FactoryApi = {
   ...buildBridge(call),
   onRunEvent: (listener) => subscribe<RunEvent>(IPC.runEvent, listener),
   onMenuCommand: (listener) => subscribe<MenuCommand>(IPC.menu, listener),
   onUpdateStatus: (listener) => subscribe<UpdateStatus>(IPC.update, listener),
-  onAppRunStatus: (listener) => subscribe<AppRunStatus>(IPC.appRun, listener)
+  onAppRunStatus: (listener) => subscribe<AppRunStatus>(IPC.appRun, listener),
+  setUnsaved: (kinds) => ipcRenderer.send(IPC.unsaved, kinds)
 }
 
 contextBridge.exposeInMainWorld('factory', api)

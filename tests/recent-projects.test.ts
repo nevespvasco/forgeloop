@@ -3,7 +3,7 @@ import { SettingsSchema } from '../src/shared/domain'
 import { describeProjectPath, MAX_RECENT_PROJECTS, recentProjectChoices, removeRecentProject, touchRecentProject } from '../src/shared/recent-projects-helpers'
 import { exportFactory } from '../src/core/portability'
 import { parseHash, routePath } from '../src/renderer/src/lib/router'
-import { doneTabs, neighbours, readiness } from '../src/renderer/src/lib/factoryFlow'
+import { doneTabs, readiness } from '../src/renderer/src/lib/factoryFlow'
 import { harness } from './service-harness'
 
 describe('recent project helpers', () => {
@@ -72,12 +72,14 @@ describe('factory tabs', () => {
     expect(parseHash('#/factory/f1/context')).toEqual({ page: 'factory', id: 'f1', tab: 'task' })
     expect(parseHash('#/factory/f1/basics')).toEqual({ page: 'factory', id: 'f1', tab: 'task' })
     expect(parseHash('#/factory/f1/setup')).toEqual({ page: 'factory', id: 'f1', tab: 'task' })
-    expect(parseHash('#/factory/f1/setup/safety')).toEqual({ page: 'factory', id: 'f1', tab: 'safety' })
+    expect(parseHash('#/factory/f1/setup/safety')).toEqual({ page: 'factory', id: 'f1', tab: 'settings', part: 'permissions' })
+    expect(parseHash('#/factory/f1/safety')).toEqual({ page: 'factory', id: 'f1', tab: 'settings', part: 'permissions' })
+    expect(parseHash('#/factory/f1/schedule')).toEqual({ page: 'factory', id: 'f1', tab: 'settings', part: 'schedule' })
     expect(parseHash('#/factory/f1/setup/nope')).toEqual({ page: 'factory', id: 'f1', tab: 'task' })
   })
 
   it('round-trips every tab, and a run on the Task tab', () => {
-    for (const tab of ['task', 'steps', 'model', 'skills', 'safety', 'schedule'] as const) {
+    for (const tab of ['task', 'steps', 'model', 'skills', 'settings'] as const) {
       const route = { page: 'factory', id: 'f1', tab } as const
       expect(parseHash(`#${routePath(route)}`)).toEqual(route)
     }
@@ -91,16 +93,6 @@ describe('factory tabs', () => {
 })
 
 describe('the setup flow', () => {
-  it('suggests the next and previous tab, ending at Skills', () => {
-    expect(neighbours('task')).toEqual({ next: 'steps' })
-    expect(neighbours('steps')).toEqual({ previous: 'task', next: 'model' })
-    expect(neighbours('model')).toEqual({ previous: 'steps', next: 'skills' })
-    expect(neighbours('skills')).toEqual({ previous: 'model' })
-    // The settings drawer is not a step of the flow.
-    expect(neighbours('safety')).toEqual({})
-    expect(neighbours('schedule')).toEqual({})
-  })
-
   it('marks Task and Steps done only when they are, and never marks the optional tabs', () => {
     const base = { steps: [] }
     expect([...doneTabs(base)]).toEqual([])

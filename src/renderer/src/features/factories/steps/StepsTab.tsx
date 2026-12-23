@@ -1,15 +1,18 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Factory, Step } from '@shared/domain'
 import type { StepEditTarget } from '@shared/api'
 import { forEachEnabled } from '@shared/for-each'
 import { applyPresetTiers, presetKindTiers, presetName } from '@shared/model-presets'
 import { Button } from '@/components/Button'
 import { Segmented } from '@/components/Fields'
+import { Icon } from '@/components/Icon'
+import { Row, Rows } from '@/components/Rows'
+import { SplitView } from '@/components/SplitView'
 import { PresetTiersContext } from '@/features/models/PresetTiers'
 import { SkillScopeContext } from '@/features/skills/SkillScope'
 import { applySetupChange, applyStepEdit, type StepEdit } from '@/lib/factoryFlow'
-import { pluralize } from '@/lib/format'
-import { countCommandSteps, countDeviceSteps, countLeafSteps, createStep, moveWithin } from '@/lib/steps'
+import { navigate } from '@/lib/router'
+import { createStep, moveItem, moveWithin } from '@/lib/steps'
 import { useCatalog } from '@/state/catalog'
 import { toast } from '@/state/toasts'
 import { EditStepsDialog } from '../EditStepsDialog'
@@ -18,16 +21,43 @@ import { ProposeSetupDialog } from '../ProposeSetupDialog'
 import { StepAiContext } from '../stepAi'
 import type { FactoryDraft } from '../useFactoryDraft'
 import { FlowView } from '../flow/FlowView'
-import { StepFocusContext, StepList, type StepFocus } from './StepList'
+import { useStepPlan } from '../model/useStepPlan'
+import { StepSelectionContext, type StepSelection } from './selection'
+import { StepEditor } from './StepEditor'
+import { StepList } from './StepList'
+import { nestedIn, placeOf, withSiblings } from './stepTree'
 import { RolesContext } from './rolesContext'
 import { RolesPanel } from './RolesPanel'
-import { ScorersPanel } from './ScorersPanel'
+import { ScorersPanel, scoresIssue } from './ScorersPanel'
+import { StepsEnvContext, type StepsEnv } from './stepsEnv'
 import { TemplateUpdateNotice } from './TemplateUpdateNotice'
 
-type View = 'steps' | 'flow'
+type View = 'list' | 'diagram'
 
-/** The steps, as a list or a flow, with "Add steps with AI". */
-export function StepsSectionBody({ draft }: { draft: FactoryDraft }) {
+/** What the pane can show besides a step: things set once for the whole factory. No step id starts with "#". */
+const ROLES = '#roles'
+const SCORES = '#scores'
+
+function SharedPane({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="step-pane">
+      <div className="pane__head"><h2 className="pane__title">{title}</h2></div>
+      <div className="pane__scroll"><div className="pane__body step-pane__body">{children}</div></div>
+    </div>
+  )
+}
+
+interface Props {
+  draft: FactoryDraft
+  /** The draft is a template's: what a template never keeps (scores, the models a run would use, where a factory's settings are) is left out. */
+  template?: boolean
+}
+
+/**
+ * The steps from top to bottom with one "Add step" and AI help, and beside them the editor of the one that is picked. The diagram is
+ * another way to look at the same list, never the only way to do something.
+ */
+export function StepsSectionBody({ draft, template = false }: Props) {
   const { factory, update } = draft
   const [breakdownOpen, setBreakdownOpen] = useState(false)
   /** The "write a step with AI" dialog: open, and where it points. */
@@ -40,27 +70,61 @@ export function StepsSectionBody({ draft }: { draft: FactoryDraft }) {
   const forEachAvailability = {
     enabled: factory ? forEachEnabled(factory, appForEach ? { forEach: appForEach } : undefined) : false,
     maxItems: appForEach?.maxItems ?? 20,
-    maxConcurrency: appForEach?.maxConcurrency ?? 3
+    maxConcurrency: appForEach?.maxConcurrency ?? 3,
+    ...(factory && !template ? { openSettings: () => navigate({ page: 'factory', id: factory.id, tab: 'settings', part: 'limits' }) } : {})
   }
-  // A new step starts with the tier its factory's preset gives its kind, so it never silently falls back to "Auto".
+  // A new step starts with the level its factory's preset gives its kind, so it never silently falls back to following the factory.
   const presetSteps = (f: Factory, step: Step): Step[] =>
     f.modelPreset ? applyPresetTiers([step], presetKindTiers(f.modelPreset, savedPresets), presetName(f.modelPreset, savedPresets), { onlyUntiered: true }) : [step]
-  const [view, setView] = useState<View>('steps')
-  const [focus, setFocus] = useState<StepFocus | null>(null)
+  const [view, setView] = useState<View>('list')
+  // Undefined until something is picked: then the first step, which only shows where both panes fit. Null after going back to the list.
+  const [chosen, setChosen] = useState<string | null | undefined>(undefined)
+  // Editors already opened stay in the page while they are hidden, so nothing typed in them is lost by looking at another step.
+  const [visited, setVisited] = useState<ReadonlySet<string>>(() => new Set())
+  const root = useRef<HTMLDivElement>(null)
+  const lastShown = useRef<string | undefined>(undefined)
+  const known = (id: string): boolean => id === ROLES || (id === SCORES && !template) || (factory !== null && placeOf(factory.steps, id) !== undefined)
+  const current = chosen === null ? undefined : chosen !== undefined && known(chosen) ? chosen : factory?.steps[0]?.id
+  const [titleWanted, setTitleWanted] = useState(0)
+  const selection = useMemo<StepSelection>(
+    () => ({
+      selected: current,
+      select: (id, focusTitle) => {
+        setVisited((v) => new Set([...v, ...(current ? [current] : []), ...(id ? [id] : [])]))
+        setChosen(id)
+        if (focusTitle) setTitleWanted((n) => n + 1)
+      }
+    }),
+    [current]
+  )
+  const { select } = selection
 
-  // Clicking a node in the flow: go back to the list and open that step.
-  const selectFromFlow = useCallback((id: string) => {
-    setView('steps')
-    setFocus({ id, nonce: Date.now() })
-  }, [])
+  // A step that was just made is named first. The menu that made it gives the focus back to its button as it closes, so this waits its turn.
+  useEffect(() => {
+    if (titleWanted === 0) return
+    const timer = window.setTimeout(() => root.current?.querySelector<HTMLInputElement>('.step-pane:not([hidden]) [data-step-title]')?.focus(), 80)
+    return () => window.clearTimeout(timer)
+  }, [titleWanted])
 
-  const steps = factory?.steps
-  const summary = useMemo(() => {
-    if (!steps) return ''
-    const commands = countCommandSteps(steps)
-    const devices = countDeviceSteps(steps)
-    return `${pluralize(countLeafSteps(steps), 'model call')}${commands > 0 ? `, ${pluralize(commands, 'command')}` : ''}${devices > 0 ? `, ${pluralize(devices, 'device step')}` : ''} per run.`
-  }, [steps])
+  // Where one pane shows at a time, what was pressed is gone from the screen: the focus goes to the pane, or back to the row.
+  useEffect(() => {
+    const from = lastShown.current
+    lastShown.current = current ?? from
+    if (chosen === undefined) return
+    const timer = window.setTimeout(() => {
+      const active = document.activeElement
+      if (active instanceof HTMLElement && active !== document.body && active.offsetParent !== null) return
+      const row = [...(root.current?.querySelectorAll<HTMLElement>('[data-step-id]') ?? [])].find((el) => el.dataset.stepId === from)
+      const target = chosen === null ? row?.querySelector<HTMLElement>('.row__main') : root.current?.querySelector<HTMLElement>('.split__back button')
+      target?.focus()
+    }, 80)
+    return () => window.clearTimeout(timer)
+  }, [chosen, current])
+
+  const plan = useStepPlan(template ? null : factory)
+  const trusted = factory?.trustCommands === true
+  const singleModel = factory?.modelStrategy === 'single'
+  const env = useMemo<StepsEnv>(() => ({ trusted, singleModel, models: new Map(plan.map((row) => [row.id, row.label])) }), [trusted, singleModel, plan])
 
   if (!factory) return null
 
@@ -77,60 +141,109 @@ export function StepsSectionBody({ draft }: { draft: FactoryDraft }) {
     })
   }
 
+  const roles = factory.roles ?? []
+  const scorers = factory.scorers ?? []
+  const scoreProblem = scoresIssue(scorers)
+  const shown = [...new Set([...visited, ...(current ? [current] : [])])].flatMap((id) => placeOf(factory.steps, id) ?? [])
+  const detail = current ? (
+    <>
+      {shown.map(({ step, parent }) => (
+        <StepEditor
+          key={step.id}
+          step={step}
+          rootSteps={factory.steps}
+          projectPath={factory.context.projectPath}
+          nested={nestedIn(parent?.kind)}
+          hidden={step.id !== current}
+          onChange={(next) => update((f) => ({ ...f, steps: withSiblings(f.steps, step.id, (list) => list.map((s) => (s.id === step.id ? next : s))) }))}
+          onMove={(by) => update((f) => ({ ...f, steps: withSiblings(f.steps, step.id, (list) => { const from = list.findIndex((s) => s.id === step.id); return moveItem(list, from, from + by) }) }))}
+        />
+      ))}
+      {current === ROLES ? (
+        <SharedPane title="Shared roles">
+          <RolesPanel roles={roles} steps={factory.steps} onChange={(next, steps) => update((f) => ({ ...f, roles: next, ...(steps ? { steps } : {}) }))} />
+        </SharedPane>
+      ) : null}
+      {current === SCORES ? (
+        <SharedPane title="Scores">
+          <ScorersPanel scorers={scorers} steps={factory.steps} onChange={(next) => update((f) => ({ ...f, scorers: next }))} />
+        </SharedPane>
+      ) : null}
+    </>
+  ) : null
+
   return (
     <StepAiContext.Provider value={(target) => setEditAi({ target })}>
-      <TemplateUpdateNotice draft={draft} />
-      <div className="design__steps-head">
-        <p className="muted">{summary} Alt+↑/↓ reorders the focused step.</p>
-        <div className="design__steps-actions">
-          <Segmented<View>
-            label="Steps view"
-            size="sm"
-            value={view}
-            options={[
-              { value: 'steps', label: 'Steps' },
-              { value: 'flow', label: 'Flow' }
-            ]}
-            onChange={(next) => {
-              setFocus(null)
-              setView(next)
-            }}
-          />
-          <Button icon="sparkles" onClick={() => (factory.steps.length > 0 ? setEditAi({}) : setBreakdownOpen(true))}>Add steps with AI</Button>
-        </div>
-      </div>
       <ForEachContext.Provider value={forEachAvailability}>
-      {view === 'flow' ? (
-        <FlowView
-          steps={factory.steps}
-          onSelect={selectFromFlow}
-          onMove={(parentId, from, to) => update((f) => ({ ...f, steps: moveWithin(f.steps, parentId, from, to) }))}
-          onAdd={(kind) => update((f) => ({ ...f, steps: [...f.steps, ...presetSteps(f, createStep(kind))] }))}
-        />
-      ) : (
-        <StepFocusContext.Provider value={focus}>
-          <SkillScopeContext.Provider
-            value={{ projectPath: factory.context.projectPath, factorySkills: factory.skills ?? [], allowUserSkills: factory.allowUserSkills === true }}
-          >
-            <PresetTiersContext.Provider value={(step) => presetSteps(factory, step)[0] ?? step}>
-              <RolesContext.Provider value={factory.roles ?? []}>
-                <RolesPanel
-                  roles={factory.roles ?? []}
-                  steps={factory.steps}
-                  onChange={(roles, steps) => update((f) => ({ ...f, roles, ...(steps ? { steps } : {}) }))}
-                />
-                <StepList
-                  steps={factory.steps}
-                  rootSteps={factory.steps}
-                  projectPath={factory.context.projectPath}
-                  onChange={(next) => update((f) => ({ ...f, steps: next }))}
-                />
-                <ScorersPanel scorers={factory.scorers ?? []} steps={factory.steps} onChange={(scorers) => update((f) => ({ ...f, scorers }))} />
-              </RolesContext.Provider>
-            </PresetTiersContext.Provider>
-          </SkillScopeContext.Provider>
-        </StepFocusContext.Provider>
-      )}
+        <StepsEnvContext.Provider value={env}>
+          <StepSelectionContext.Provider value={selection}>
+            <SkillScopeContext.Provider value={{ projectPath: factory.context.projectPath, factorySkills: factory.skills ?? [], allowUserSkills: factory.allowUserSkills === true }}>
+              <PresetTiersContext.Provider value={(step) => presetSteps(factory, step)[0] ?? step}>
+                <RolesContext.Provider value={roles}>
+                  <div ref={root} className={`steps${chosen === undefined ? ' steps--untouched' : ''}`}>
+                    <TemplateUpdateNotice draft={draft} />
+                    <SplitView name="steps" initial={58} detailLabel="Step settings" onBack={chosen === undefined ? undefined : () => setChosen(null)} detail={detail}>
+                      {factory.steps.length > 1 ? (
+                        <div className="steps-bar">
+                          <Segmented<View>
+                            label="View"
+                            size="sm"
+                            value={view}
+                            options={[
+                              { value: 'list', label: 'List' },
+                              { value: 'diagram', label: 'Diagram' }
+                            ]}
+                            onChange={setView}
+                          />
+                        </div>
+                      ) : null}
+                      {view === 'diagram' && factory.steps.length > 1 ? (
+                        <FlowView
+                          steps={factory.steps}
+                          selected={current}
+                          onSelect={select}
+                          onMove={(parentId, from, to) => update((f) => ({ ...f, steps: moveWithin(f.steps, parentId, from, to) }))}
+                          onAdd={(kind) => {
+                            const added = presetSteps(factory, createStep(kind))
+                            update((f) => ({ ...f, steps: [...f.steps, ...added] }))
+                            select(added[0]?.id, true)
+                          }}
+                        />
+                      ) : (
+                        <div className="pane__scroll">
+                          <StepList
+                            steps={factory.steps}
+                            rootSteps={factory.steps}
+                            projectPath={factory.context.projectPath}
+                            onChange={(next) => update((f) => ({ ...f, steps: next }))}
+                            footer={
+                              <Button icon="sparkles" size="sm" variant="ghost" onClick={() => (factory.steps.length > 0 ? setEditAi({}) : setBreakdownOpen(true))}>
+                                Add steps with AI
+                              </Button>
+                            }
+                          />
+                        </div>
+                      )}
+                      <Rows label="Set once for the whole factory" className="steps-shared">
+                        <Row title="Shared roles" sub={roles.map((r) => r.title || 'Unnamed').join(' · ') || 'None'} selected={current === ROLES} onSelect={() => select(ROLES)} icon={<Icon name="bookmark" size={15} />} />
+                        {template ? null : (
+                          <Row
+                            title="Scores"
+                            sub={scorers.map((s) => `${s.name || 'Unnamed'}: ${s.sampling > 0 ? `${s.sampling}% of runs` : 'off'}`).join(' · ') || 'None'}
+                            end={scoreProblem ? <span className="step-flags"><span className="step-flags__issue"><Icon name="alert" size={12} /> {scoreProblem}</span></span> : null}
+                            selected={current === SCORES}
+                            onSelect={() => select(SCORES)}
+                            icon={<Icon name="barChart" size={15} />}
+                          />
+                        )}
+                      </Rows>
+                    </SplitView>
+                  </div>
+                </RolesContext.Provider>
+              </PresetTiersContext.Provider>
+            </SkillScopeContext.Provider>
+          </StepSelectionContext.Provider>
+        </StepsEnvContext.Provider>
       </ForEachContext.Provider>
       <EditStepsDialog
         open={editAi !== null}

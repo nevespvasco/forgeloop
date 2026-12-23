@@ -1,8 +1,8 @@
 import { Icon } from '@/components/Icon'
+import { navigate } from '@/lib/router'
 import type { BodyProps } from './bodies'
-import { ReviewRow } from './commonRows'
 import { FolderCallout } from './FolderCallout'
-import { SettingsGroup } from './SettingRow'
+import { RunSettings } from './RunSettings'
 
 /**
  * A scan of the project folder by the local code quality server (ADR-0137). There is nothing to write: the next step reads the report
@@ -12,12 +12,16 @@ export function QualityStepBody({ step, rootSteps, issues, onChange }: BodyProps
   return (
     <>
       {issues.needsFolder ? <FolderCallout>The scan reads the project folder. Set it on the project, otherwise this step cannot run.</FolderCallout> : null}
-      <p className="cmdbox__note">
-        <Icon name="shield" size={13} /> Scans the project folder with the local code quality server and passes the findings to the next step as text. It never starts the server: set it up once in Settings → Integrations → Code quality. When nothing is left to fix the output ends with <code>QUALITY_CLEAN</code>, which a loop can stop on.
+      <p className="quiet-line">
+        <Icon name="shield" size={14} /> The next step gets the findings as text. This step never starts the code quality server: set it up once in{' '}
+        <button type="button" className="link-button" onClick={() => navigate({ page: 'settings', section: 'integrations' })}>Settings → Integrations</button>.
       </p>
-      <SettingsGroup>
-        <ReviewRow step={step} rootSteps={rootSteps} issue={issues.gate} asks onChange={onChange} />
-      </SettingsGroup>
+      <p className="quiet-line">
+        In a loop, stop on <code>QUALITY_CLEAN</code>: the output ends with it when nothing is left to fix.
+      </p>
+      <div className="step-groups">
+        <RunSettings step={step} rootSteps={rootSteps} issues={issues} stops="asks" onChange={onChange} />
+      </div>
     </>
   )
 }

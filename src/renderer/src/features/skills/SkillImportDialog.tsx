@@ -26,13 +26,13 @@ export function SkillImportDialog({ preview, saving, error, onClose, onSave }: P
       open={preview !== undefined}
       onClose={onClose}
       title={preview ? `Import skill “${preview.name}”` : 'Import skill'}
-      description="Nothing is saved until you press Save. A skill is text the model will follow; nothing in it is ever run."
+      description="Text the model will follow; nothing in it is ever run. Saving does not trust it."
       size="lg"
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
           <Button variant="primary" icon="download" loading={saving} disabled={!preview || saving} onClick={() => preview && onSave(preview)}>
-            Save (untrusted)
+            Save for review
           </Button>
         </>
       }
@@ -48,8 +48,8 @@ export function SkillImportDialog({ preview, saving, error, onClose, onSave }: P
           {preview.description ? <p>{preview.description}</p> : null}
           {preview.replaces ? (
             <Callout tone="warning" role="note" icon={<Icon name="alert" size={16} />}>
-An imported skill named “{preview.name}” already exists (commit {preview.replaces.commit.slice(0, 7)}). Saving replaces it and resets its trust.
-</Callout>
+              An imported skill named “{preview.name}” already exists (commit {preview.replaces.commit.slice(0, 7)}). Saving replaces it and resets its trust.
+            </Callout>
           ) : null}
           <SkillFindings findings={preview.findings} />
           <h3 className="skill-review__heading">Files in the skill</h3>

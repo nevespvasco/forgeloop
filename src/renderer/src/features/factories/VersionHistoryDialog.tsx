@@ -13,7 +13,7 @@ import { confirm } from '@/state/confirm'
 import { toast } from '@/state/toasts'
 
 /**
- * The earlier saved versions of a factory, newest first. Restoring puts that version's steps, models and budget back and
+ * The earlier saved versions of a factory, newest first. Restoring puts that version's steps, models and limits back and
  * keeps trust, schedule and the project as they are now. The version it replaces is kept, so a restore can be undone.
  */
 export function VersionHistoryDialog({ factory, open, onClose, onRestored }: { factory: Factory; open: boolean; onClose(): void; onRestored(): void }) {
@@ -23,7 +23,7 @@ export function VersionHistoryDialog({ factory, open, onClose, onRestored }: { f
   const restore = async (id: string, savedAt: number): Promise<void> => {
     const ok = await confirm({
       title: 'Restore this version?',
-      message: `The steps, models and budget go back to how they were ${new Date(savedAt).toLocaleString()}. Trust, schedule and project stay as they are. The current version is kept, so you can go back.`,
+      message: `The steps, models and limits go back to how they were ${new Date(savedAt).toLocaleString()}. Trust, schedule and project stay as they are. The current version is kept, so you can go back.`,
       confirmLabel: 'Restore'
     })
     if (!ok) return
@@ -41,11 +41,11 @@ export function VersionHistoryDialog({ factory, open, onClose, onRestored }: { f
   }
 
   return (
-    <Modal open={open} onClose={onClose} title="Version history" description="Earlier saved shapes of this factory. A version is kept when a save changes its steps, models or budget." size="md" footer={<Button onClick={onClose}>Close</Button>}>
+    <Modal open={open} onClose={onClose} title="Earlier versions" description="One is kept each time the steps, models or limits change." size="md" footer={<Button onClick={onClose}>Close</Button>}>
       {/* While loading, the answer from when the dialog was closed (an empty list) is not shown as "no versions". */}
       {loading ? <SkeletonBlock rows={4} label="Loading versions" /> : null}
       {error ? <ErrorState title="Could not load versions" message={error} onRetry={reload} compact /> : null}
-      {!loading && data && data.length === 0 ? <EmptyState compact icon="history" title="No earlier versions yet" description="Change a step, a model or the budget and the version before it is kept here." /> : null}
+      {!loading && data && data.length === 0 ? <EmptyState compact icon="history" title="No earlier versions yet" description="Change a step, a model or a limit and the version before it is kept here." /> : null}
       {!loading && data && data.length > 0 ? (
         <ul className="versions">
           {data.map((v) => (

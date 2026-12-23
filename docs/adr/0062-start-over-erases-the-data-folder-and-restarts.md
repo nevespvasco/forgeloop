@@ -12,7 +12,7 @@ endpoint write into the folder, so emptying it under a running app would leave a
 
 ## Decision
 
-`app.resetAll()` (Settings → About → Start over) erases the contents of the data folder and restarts the app on the empty folder.
+`app.resetAll()` (Settings → General → Start over) erases the contents of the data folder and restarts the app on the empty folder.
 
 * It is refused while any run is active, so no run loses its history and no command keeps going.
 * Before deleting, core stops the scheduler, the pull request watcher, the update check, the ACP endpoint and any device it booted,

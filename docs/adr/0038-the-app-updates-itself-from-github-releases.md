@@ -24,9 +24,9 @@ needs one: asking the project's release feed whether there is something newer, t
 * **On by default, one switch to turn off.** `settings.checkForUpdates` (default `true`) checks 15 s after launch and every
   24 h while the app is open. This is the second background network call in the app, next to following pull requests
   (ADR-0022), and the only one that is on by default. It sends nothing but the request itself. "Check now" in
-  Settings → About works whatever the switch says.
+  Settings → General works whatever the switch says.
 * **Install in place where the package allows it.** A new version downloads in the background. When it is staged, the UI
-  offers "Restart to update" (Settings → About, the sidebar, a toast). An AppImage or macOS update is also applied when
+  offers "Restart to update" (Settings → General, the sidebar, a toast). An AppImage or macOS update is also applied when
   the app next quits. A .deb update is installed with `pkexec`/`sudo dpkg -i`, so the system asks for the password, and
   only when the user presses the button (asking for a password while the app closes would be a surprise).
 * **Never mid-run.** Installing restarts the app, so `updates.install()` is refused while any run is in progress.

@@ -1,64 +1,190 @@
-import { useState } from 'react'
-import { ApprovalCard } from 'aifactory-ui'
-import { Callout } from '@/components/Callout'
+import { useState, type ReactNode } from 'react'
+import type { ApprovalDecision } from '@shared/api'
 import type { StepRun } from '@shared/domain'
-import { api } from '@/api'
 import { Button } from '@/components/Button'
-import { Icon } from '@/components/Icon'
+import { Callout } from '@/components/Callout'
+import { Field, TextArea } from '@/components/Fields'
+import { Icon, type IconName } from '@/components/Icon'
 import { Markdown } from '@/components/Markdown'
-import { PullRequestPlanView } from './PullRequestPlanView'
-import { errorMessage } from '@/lib/errors'
 import type { ApprovalGate } from '@/lib/runReducer'
-import { MAX_STEP_RETRIES, retryLabel } from '@/lib/runs'
+import { MAX_STEP_RETRIES } from '@/lib/runs'
 import { confirm } from '@/state/confirm'
-import { toast } from '@/state/toasts'
-import { TextArea } from '@/components/Fields'
+import { Gate } from './Gate'
+import { useGateAnswer } from './gateAnswer'
+import { PullRequestPlanView } from './PullRequestPlanView'
+import { StopRunButton } from './StopRunButton'
 
 interface Props {
   runId: string
   step: StepRun
   gate: ApprovalGate
-  /** Working directory of command steps (the factory's project folder). */
+  /** The folder command and device steps work in. */
   projectPath?: string
 }
 
-type Busy = 'approve' | 'reject' | 'retry'
+interface Ask {
+  label: string
+  icon: IconName
+  title: string
+  note: string
+  approve: string
+  /** Set when what would run cannot be shown or cannot work: then it cannot be approved. */
+  blocked?: string
+  /** It runs something or writes outside the app: only a click approves it, never a shortcut. */
+  clickOnly?: boolean
+  body: ReactNode
+}
 
-/** Inline human-in-the-loop controls for a step waiting on a gate. */
+const Prompt = ({ text, label }: { text: string | undefined; label: string }) => (
+  <pre className="approval__text" role="region" tabIndex={0} aria-label={label}>{text ?? '(not available)'}</pre>
+)
+
+/** What a step asks before it runs. Whatever will run is written out, whole. */
+function askBefore(step: StepRun, projectPath: string | undefined): Ask {
+  switch (step.kind) {
+    case 'command':
+      return {
+        label: 'Approve command',
+        icon: 'terminal',
+        title: 'This step runs a shell command',
+        note: 'Nothing runs until you press Run command.',
+        approve: 'Run command',
+        clickOnly: true,
+        ...(!projectPath ? { blocked: 'No project folder is set, so this command cannot run.' } : !step.command?.trim() ? { blocked: 'The command is empty, so there is nothing to run.' } : {}),
+        body: (
+          <>
+            <pre className="approval__command-text" role="region" tabIndex={0} aria-label="Command to run">
+              <span aria-hidden="true">$ </span>
+              {step.command || '(empty command)'}
+            </pre>
+            <p className="approval__note">
+              {projectPath ? <>Runs in <code>{projectPath}</code> with <code>sh -c</code>. </> : null}
+              The text is exactly what the step says: a model cannot change it.
+            </p>
+          </>
+        )
+      }
+    case 'device': {
+      const lines = (step.prompt ?? '').split('\n').filter(Boolean)
+      return {
+        label: 'Approve device step',
+        icon: 'phone',
+        title: 'This step starts a device and runs your project’s code on it',
+        note: 'Nothing runs until you approve.',
+        approve: 'Approve & run',
+        clickOnly: true,
+        ...(lines.length === 0 ? { blocked: 'What this step will do could not be shown, so it cannot be approved.' } : {}),
+        body: (
+          <>
+            <ol className="approval__steps" aria-label="What this step will do">
+              {lines.map((line, i) => <li key={`${i}:${line}`}>{line}</li>)}
+            </ol>
+            <p className="approval__note">Runs from {projectPath ? <code>{projectPath}</code> : 'no project folder'}.</p>
+          </>
+        )
+      }
+    }
+    case 'quality':
+      return {
+        label: 'Approve code quality scan',
+        icon: 'eye',
+        title: 'This step scans your project for code quality problems',
+        note: 'Nothing runs until you approve.',
+        approve: 'Approve & run',
+        clickOnly: true,
+        body: <Prompt text={step.prompt} label="What this step will do" />
+      }
+    case 'for-each':
+      return {
+        label: 'Approve the copies',
+        icon: 'layers',
+        title: 'This step runs its steps once for each item',
+        note: 'Every copy calls the model and costs like a run of its own. Nothing starts until you approve.',
+        approve: 'Approve & run',
+        body: <Prompt text={step.prompt} label="Items" />
+      }
+    default:
+      return {
+        label: 'Approval required',
+        icon: 'pause',
+        title: 'Send these instructions to the model?',
+        note: 'The model is not called until you approve.',
+        approve: 'Approve & run',
+        body: <Prompt text={step.prompt} label="Instructions for the model" />
+      }
+  }
+}
+
+/** Skills whose text nobody has trusted yet: said before the step runs, whichever way it is approved. */
+function UntrustedSkills({ step }: { step: StepRun }) {
+  const skills = (step.skills ?? []).filter((k) => !k.trusted)
+  if (skills.length === 0) return null
+  return (
+    <Callout tone="warning" role="note" icon={<Icon name="alert" size={16} />} title="This step uses skills you have not trusted">
+      {skills.map((k) => `${k.name} (${k.source}, fingerprint ${k.sha256.slice(0, 12)})`).join(', ')}. Their text is added to the model’s instructions. Approving
+      uses them this once. To stop being asked, read and trust them in Settings → Skills. Nothing in a skill is run.
+    </Callout>
+  )
+}
+
+/** A step that waits for a yes: before it runs, or after it, on what it wrote. */
 export function ApprovalPanel({ runId, step, gate, projectPath }: Props) {
   const [edited, setEdited] = useState(step.output)
-  const [reason, setReason] = useState('')
-  const [busy, setBusy] = useState<Busy>()
   const [editing, setEditing] = useState(false)
-  const isCommand = step.kind === 'command' && gate === 'before'
-  const isDevice = step.kind === 'device' && gate === 'before'
-  // A for-each step asks before its copies start (ADR-0072): the "prompt" is the list of items.
-  const isEach = step.kind === 'for-each'
-  // A pull request is shown as the plan core worked out. What is written is that plan, so there is no text to edit here.
-  const plan = step.kind === 'pull-request' && gate === 'after' ? step.pullRequest?.plan : undefined
-  // Only a pull request a model wrote can be asked again; templates would give the same text.
-  const canRetry = gate !== 'before' && (!plan || !!step.providerId)
-  const changed = !plan && gate === 'after' && edited !== step.output
-  const retries = step.retries ?? 0
-  const retriesLeft = MAX_STEP_RETRIES - retries
-  const untrustedSkills = gate === 'before' ? (step.skills ?? []).filter((k) => !k.trusted) : []
+  const [feedback, setFeedback] = useState('')
+  const { busy, error, send } = useGateAnswer<'approve' | 'reject' | 'retry'>(runId, step.path)
 
-  const send = async (kind: Busy, decision: Parameters<typeof api.runs.resolveApproval>[2]): Promise<void> => {
-    setBusy(kind)
-    try {
-      await api.runs.resolveApproval(runId, step.path, decision)
-    } catch (error) {
-      toast.error(`Could not ${kind === 'retry' ? 'reject and retry' : kind}`, errorMessage(error))
-      setBusy(undefined)
-    }
-  }
-
+  const isPullRequest = step.kind === 'pull-request' && gate !== 'before'
+  const plan = isPullRequest ? step.pullRequest?.plan : undefined
+  // Only a pull request a model wrote can be asked again; a template would give the same text.
+  const canRetry = gate !== 'before' && (!isPullRequest || !!step.providerId)
+  const changed = !isPullRequest && gate === 'after' && edited !== step.output
+  const retriesLeft = Math.max(0, MAX_STEP_RETRIES - (step.retries ?? 0))
+  const text = feedback.trim()
   // A gate with choices (ADR-0145): the person picks one; there is no plain Approve.
-  const choices = step.choices
+  const choices = step.choices?.length ? step.choices : undefined
+
+  const ask: Ask =
+    gate === 'before'
+      ? askBefore(step, projectPath)
+      : isPullRequest
+        ? {
+            label: 'Approve pull request',
+            icon: 'branch',
+            title: 'This step opens a pull request',
+            note: 'Nothing is committed, pushed or opened until you approve.',
+            approve: plan?.commit ? 'Commit, push & open PR' : 'Push & open PR',
+            clickOnly: true,
+            ...(plan ? {} : { blocked: 'The plan for this pull request could not be shown, so it cannot be approved.' }),
+            body: plan ? <PullRequestPlanView plan={plan} /> : null
+          }
+        : {
+            label: 'Approval required',
+            icon: 'eye',
+            title: 'Review what this step wrote',
+            note: choices ? 'Your answer decides how the run goes on.' : 'The next step gets this text.',
+            approve: changed ? 'Approve edited output' : 'Approve',
+            body: (
+              <div className="approval__output">
+                {editing ? (
+                  <TextArea mono className="approval__edit" aria-label="Step output" rows={12} value={edited} onChange={(e) => setEdited(e.target.value)} />
+                ) : (
+                  <div className="approval__rendered" role="region" tabIndex={0} aria-label="Step output"><Markdown source={edited} /></div>
+                )}
+                <div className="approval__output-foot">
+                  <Button size="sm" variant="ghost" icon={editing ? 'eye' : 'edit'} aria-pressed={editing} onClick={() => setEditing((v) => !v)}>
+                    {editing ? 'Show formatted' : 'Edit the text'}
+                  </Button>
+                  {changed ? <span className="muted">Your edited text is what goes on.</span> : null}
+                </div>
+              </div>
+            )
+          }
+
   const approve = async (choice?: string): Promise<void> => {
-    if (choices && choice === undefined) return
+    if (ask.blocked || (choices && choice === undefined)) return
     // Feedback only reaches the model through "Try again"; approving with it typed would quietly throw it away.
-    if (gate === 'after' && !plan && reason.trim()) {
+    if (canRetry && text) {
       const ok = await confirm({
         title: 'Approve without using your feedback?',
         message: 'You wrote feedback, but it is only used when you choose "Try again with feedback". Approving ignores it.',
@@ -66,175 +192,59 @@ export function ApprovalPanel({ runId, step, gate, projectPath }: Props) {
       })
       if (!ok) return
     }
-    await send('approve', { action: 'approve', ...(changed ? { editedOutput: edited } : {}), ...(choice !== undefined ? { choice } : {}) })
-  }
-  const reject = (): Promise<void> => send('reject', { action: 'reject', ...(reason.trim() ? { reason: reason.trim() } : {}) })
-  const retry = (): Promise<void> => send('retry', { action: 'reject', retry: true, ...(reason.trim() ? { reason: reason.trim() } : {}) })
-
-  const stopRun = async (): Promise<void> => {
-    const ok = await confirm({
-      title: 'Stop the run?',
-      message: 'This stops the run and records your reason in the history. You can resume it later. To give the step another attempt, use "Try again with feedback" instead.',
-      confirmLabel: 'Stop run',
-      danger: true
-    })
-    if (ok) await reject()
-  }
-
-  // Before a step runs (its command, its device, its copies or its prompt) the question is only "go ahead?": the kit's approval card.
-  // Reading the output and editing it or asking again, after a step, needs more than that and keeps the panel below.
-  if (gate === 'before' && !choices) {
-    const title = isCommand ? 'This step runs a shell command' : isDevice ? 'This step starts a device and runs your project’s code on it' : isEach ? 'This step runs its steps once for each item' : 'Step will run with this prompt'
-    const description = isCommand || isDevice
-      ? 'Nothing runs until you approve. Stop run ends the run.'
-      : isEach
-        ? 'Each copy calls the model like a run of its own. Nothing starts until you approve; Stop run ends the run.'
-        : 'Approve to call the model, or stop the run.'
-    const details = isCommand
-      ? [
-          { label: 'Command', value: <pre className="approval__command-text" tabIndex={0} aria-label="Command to run"><span aria-hidden="true">$ </span>{step.command || '(empty command)'}</pre> },
-          { label: 'Working directory', value: projectPath ? <code>{projectPath}</code> : <span className="approval__missing">No project folder is set, so this command cannot run.</span> },
-          { label: 'How', value: <span className="faint">Run with <code>sh -c</code>. It is not templated: model output can never change this text.</span> }
-        ]
-      : isDevice
-        ? [
-            { label: 'What it will do', value: <ol aria-label="What this step will do">{(step.prompt ?? '').split('\n').filter(Boolean).map((line) => <li key={line}>{line}</li>)}</ol> },
-            { label: 'Run from', value: <code>{projectPath ?? 'no project folder'}</code> }
-          ]
-        : [{ label: isEach ? 'Items' : 'Prompt', value: <pre className="approval__prompt" tabIndex={0} aria-label="Rendered prompt">{step.prompt ?? '(prompt not available)'}</pre> }]
-    return (
-      <div
-        className="approval-kit"
-        data-approval-panel
-        aria-busy={busy !== undefined || undefined}
-        aria-label={isCommand ? 'Approve command' : isDevice ? 'Approve device step' : isEach ? 'Approve the copies' : 'Approval required'}
-        onKeyDown={(e) => {
-          // Ctrl/Cmd+Enter approves what is on screen, except a command or device step, which only a click starts.
-          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !isCommand && !isDevice && busy === undefined) {
-            e.preventDefault()
-            void approve()
-          }
-        }}
-      >
-        {untrustedSkills.length > 0 ? (
-          <Callout tone="warning" role="note" icon={<Icon name="alert" size={16} />} title="This step uses skills you have not trusted">
-{untrustedSkills.map((k) => `${k.name} (${k.source}, fingerprint ${k.sha256.slice(0, 12)})`).join(', ')}. Their text is added to the model's instructions. Approving uses them this once; review and trust the exact content in the step's skill picker (Steps tab) or Settings → Skills to stop being asked. Nothing in a skill is run.
-            
-</Callout>
-        ) : null}
-        <ApprovalCard
-          className="approval-kit__card"
-          title={title}
-          description={description}
-          icon={<Icon name={isCommand ? 'terminal' : isDevice ? 'phone' : isEach ? 'layers' : 'pause'} size={18} />}
-          risk={isCommand || isDevice ? 'medium' : 'low'}
-          details={details}
-          alwaysAllowLabel={null}
-          shortcuts={false}
-          disabled={busy !== undefined || (isCommand && !projectPath)}
-          labels={{ approve: isCommand ? 'Run command' : 'Approve & run', deny: 'Stop run' }}
-          onApprove={() => approve()}
-          onDeny={() => void reject()}
-        />
-      </div>
-    )
+    const decision: ApprovalDecision = { action: 'approve', ...(changed ? { editedOutput: edited } : {}), ...(choice !== undefined ? { choice } : {}) }
+    await send('approve', decision)
   }
 
   return (
-    <section
-      className="approval"
-      data-approval-panel
-      aria-busy={busy !== undefined || undefined}
-      onKeyDown={(e) => {
-        // Ctrl/Cmd+Enter approves what is on screen; a choice is always a click.
-        if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && busy === undefined && !choices) {
-          e.preventDefault()
-          void approve()
-        }
-      }}
-      aria-label={plan ? 'Approve pull request' : 'Approval required'}>
-      <div className="approval__head">
-        <Icon name={plan ? 'branch' : 'pause'} size={16} />
-        <strong>{plan ? 'This step opens a pull request' : choices ? 'Choose how the run goes on' : 'Review the output'}</strong>
-        <span className="muted">
-          {plan
-            ? `Nothing is committed, pushed or opened until you approve. Stop run ends the run${canRetry ? '; Try again with feedback asks the model again' : ''}.`
-            : gate === 'before'
-              ? 'Read what the model will be asked, then choose how the run goes on.'
-              : 'Read it, then approve it, edit it, or ask for another attempt. Your edits replace the output passed to the next step.'}
-        </span>
-      </div>
-
-      {plan ? (
-        <PullRequestPlanView plan={plan} />
-      ) : gate === 'before' ? (
-        // A model step that asks for a choice before it runs (ADR-0145): what it will be asked.
-        <pre className="approval__prompt" tabIndex={0} aria-label="Rendered prompt">{step.prompt ?? '(prompt not available)'}</pre>
-      ) : (
-        <div className="approval__output">
-          <div className="approval__output-head">
-            <button type="button" className="link-button" onClick={() => setEditing((v) => !v)} aria-pressed={editing}>
-              {editing ? 'Show formatted output' : 'Edit output'}
-            </button>
-          </div>
-          {editing ? (
-            <TextArea mono className="approval__edit" aria-label="Step output" rows={12} value={edited} onChange={(e) => setEdited(e.target.value)} />
-          ) : (
-            <div className="approval__rendered" role="region" aria-label="Step output">
-              <Markdown source={edited} />
-            </div>
-          )}
-        </div>
-      )}
-      {canRetry ? (
-        <div className="field">
-          <label className="field__label" htmlFor={`feedback-${step.path}`}>Feedback (used when you try again)</label>
-          <TextArea
-            id={`feedback-${step.path}`}
-            className="approval__feedback"
-            rows={3}
-            value={reason}
-            placeholder="What should change? The model sees this together with its previous answer."
-            onChange={(e) => setReason(e.target.value)}
+    <Gate
+      label={ask.label}
+      icon={ask.icon}
+      title={choices && gate === 'before' ? 'Choose how the run goes on' : ask.title}
+      note={ask.note}
+      busy={busy !== undefined}
+      error={error}
+      onModEnter={ask.clickOnly || choices ? undefined : () => void approve()}
+      actions={
+        <>
+          <StopRunButton
+            askReason
+            reason={feedback}
+            loading={busy === 'reject'}
+            disabled={busy !== undefined && busy !== 'reject'}
+            onStop={(reason) => send('reject', { action: 'reject', ...(reason ? { reason } : {}) })}
           />
-          <p className="field__hint">
-            {retries > 0 ? `${retryLabel(retries)} so far. ` : ''}
-            {retriesLeft > 0 ? `${retriesLeft} retr${retriesLeft === 1 ? 'y' : 'ies'} left for this step.` : 'No retries left for this step; rejecting now stops the run.'}
-          </p>
-        </div>
+          <span className="spacer" />
+          {canRetry ? (
+            <Button icon="refresh" loading={busy === 'retry'} disabled={(busy !== undefined && busy !== 'retry') || retriesLeft === 0} onClick={() => void send('retry', { action: 'reject', retry: true, ...(text ? { reason: text } : {}) })}>
+              {text ? 'Try again with feedback' : 'Try again'}
+            </Button>
+          ) : null}
+          {choices ? (
+            <div className="approval__choices" role="group" aria-label="Choose an answer">
+              {choices.map((c, i) => (
+                <Button key={c.value} variant={i === choices.length - 1 ? 'primary' : 'secondary'} disabled={busy !== undefined || ask.blocked !== undefined} onClick={() => void approve(c.value)}>{c.label}</Button>
+              ))}
+            </div>
+          ) : (
+            <Button variant="primary" loading={busy === 'approve'} disabled={ask.blocked !== undefined || (busy !== undefined && busy !== 'approve')} onClick={() => void approve()}>
+              {ask.approve}
+            </Button>
+          )}
+        </>
+      }
+    >
+      {gate === 'before' ? <UntrustedSkills step={step} /> : null}
+      {ask.body}
+      {ask.blocked ? <p className="approval__missing" role="alert">{ask.blocked}</p> : null}
+      {canRetry ? (
+        <Field
+          label="Something to change? (optional)"
+          hint={retriesLeft > 0 ? `Used when you try again: the model sees it with its previous answer. ${retriesLeft} ${retriesLeft === 1 ? 'try' : 'tries'} left.` : 'This step has no tries left. Approve it, or stop the run.'}
+        >
+          {(id) => <TextArea id={id} rows={2} value={feedback} disabled={busy !== undefined} onChange={(e) => setFeedback(e.target.value)} />}
+        </Field>
       ) : null}
-
-      <div className="approval__actions">
-        <Button variant="danger" icon="x" loading={busy === 'reject'} disabled={busy !== undefined && busy !== 'reject'} onClick={() => void stopRun()} title="Stops the run; you can resume it later">
-          Stop run
-        </Button>
-        {changed ? <span className="faint">Output edited</span> : null}
-        <span className="spacer" />
-        {canRetry ? (
-          <Button
-            icon="refresh"
-            loading={busy === 'retry'}
-            disabled={(busy !== undefined && busy !== 'retry') || retriesLeft <= 0}
-            onClick={() => void retry()}
-            title={retriesLeft <= 0 ? 'Retry limit reached' : 'Re-run this step with your feedback'}
-          >
-            Try again with feedback
-          </Button>
-        ) : null}
-        {choices ? (
-          <div className="approval__choices" role="group" aria-label="Choose an answer">
-            {choices.map((c, i) => (
-              <Button key={c.value} variant={i === choices.length - 1 ? 'primary' : undefined} loading={busy === 'approve'} disabled={busy !== undefined} onClick={() => void approve(c.value)}>
-                {c.label}
-              </Button>
-            ))}
-          </div>
-        ) : (
-          <Button variant="primary" icon="check" loading={busy === 'approve'} disabled={busy !== undefined && busy !== 'approve'} onClick={() => void approve()}>
-            {plan ? (plan.commit ? 'Commit, push & open PR' : 'Push & open PR') : changed ? 'Approve edited output' : 'Approve'}
-          </Button>
-        )}
-      </div>
-    </section>
+    </Gate>
   )
 }

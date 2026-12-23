@@ -57,8 +57,8 @@ export function CompareDialog({ run, open, onClose, onStarted }: { run: Run; ope
     <Modal
       open={open}
       onClose={onClose}
-      title="Compare with another preset"
-      description={`Runs the same task again with the factory as it is now and another model preset, in a new worktree at commit ${run.baseCommit?.slice(0, 7) ?? '?'}. It asks for approvals like any run.`}
+      title="Try another model preset"
+      description={`Runs the same task with the factory as it is now, in a separate copy of the project at commit ${run.baseCommit?.slice(0, 7) ?? '?'}, then shows both side by side. It asks for approvals like any run.`}
       footer={
         <>
           <span className="spacer" />
@@ -69,7 +69,7 @@ export function CompareDialog({ run, open, onClose, onStarted }: { run: Run; ope
         </>
       }
     >
-      <Field label="Preset to compare with" hint={`This run used ${presetName(current, saved)}.`}>
+      <Field label="Model preset" hint={`This run used ${presetName(current, saved)}.`}>
         {(id) => (
           <Select id={id} value={preset} onChange={(e) => setPreset(e.target.value)}>
             {options.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -84,7 +84,6 @@ export function CompareDialog({ run, open, onClose, onStarted }: { run: Run; ope
           onChange={setAcceptDirty}
           label="Compare anyway"
           description="The project had changes that were not committed when this run started. The comparison starts from the commit alone, so it will not see exactly the same code."
-          showDescription
         />
       ) : null}
       {error ? <Callout tone="danger" role="alert" title="The comparison did not start">{error}</Callout> : null}

@@ -3,19 +3,18 @@ import { describe, expect, it } from 'vitest'
 
 const read = (p: string): string => readFileSync(new URL(`../src/renderer/src/${p}`, import.meta.url), 'utf8')
 
-describe('factory settings drawer and header menu (ADR-0092)', () => {
+describe('factory settings tab and the one factory menu (ADR-0177)', () => {
   const panel = read('features/factories/workspace/SafetyPanel.tsx')
-  const drawer = read('features/factories/workspace/SettingsDrawer.tsx')
-  const header = read('features/factories/workspace/WorkspaceHeader.tsx')
+  const tab = read('features/factories/workspace/FactorySettingsTab.tsx')
+  const menu = read('features/factories/useFactoryMenu.tsx')
 
-  it('every setting stays reachable in one of the three parts', () => {
-    for (const part of ['budget', 'safety', 'agents']) expect(panel).toContain(`part === '${part}'`)
+  it('every setting stays reachable on the page, in one of its parts', () => {
     for (const label of ['Max cost (USD)', 'Trust commands', 'Autonomy', 'Agent sessions', 'Send device screenshots']) expect(panel).toContain(label)
-    expect(drawer).toContain("'schedule'")
+    for (const part of ['limits', 'permissions', 'schedule', 'advanced']) expect(tab).toContain(`factory-settings-${part}`)
   })
 
-  it('the header has one overflow menu holding settings, pin and the former project-file button', () => {
-    expect(header.match(/<Menu/g)).toHaveLength(1)
-    for (const id of ['settings', 'pin', 'project-file', 'archive', 'delete']) expect(header).toContain(`id: '${id}'`)
+  it('there is one factory menu, and it holds every action', () => {
+    for (const id of ['rename', 'pin', 'duplicate', 'copy', 'template', 'export', 'project-file', 'versions', 'runs', 'archive', 'delete']) expect(menu).toContain(`id: '${id}'`)
+    for (const user of ['features/factories/workspace/WorkspaceHeader.tsx', 'features/factories/list/FactoryCard.tsx']) expect(read(user)).toContain('useFactoryMenu(')
   })
 })

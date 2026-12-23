@@ -6,15 +6,15 @@ import { Button } from '@/components/Button'
 import { Field, TextInput } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { errorMessage } from '@/lib/errors'
-import { describeSecretBackend } from '@/lib/secretStorage'
-import { useCatalog } from '@/state/catalog'
 import { confirm } from '@/state/confirm'
 import { INTEGRATION_LABEL, useIntegrations } from '@/state/integrations'
 import { toast } from '@/state/toasts'
 import { SecretField } from 'aifactory-ui'
 import { Callout } from '@/components/Callout'
+import { useKeyStorage } from './keyStorage'
+import { useFlushOnLeave, useWarnUnsaved } from './unsaved'
 
-/** Text box that saves on blur or Enter, and only when the value is valid. Typing is never overwritten. */
+/** Text box that saves on blur, on Enter and when the page is left, and only when the value is valid. Typing is never overwritten. */
 export function CommitField({
   id,
   value,
@@ -43,6 +43,7 @@ export function CommitField({
     setError(problem)
     if (problem === undefined && text !== value) onCommit(text)
   }
+  useFlushOnLeave(commit)
   return (
     <>
       <TextInput
@@ -79,15 +80,15 @@ export function TokenField({ kind, status }: { kind: IntegrationKind; status: In
   const label = INTEGRATION_LABEL[kind]
   const word = credentialWord(kind)
   const aWord = `${/^[aeiou]/i.test(word) ? 'an' : 'a'} ${word}`
-  const backend = useCatalog((s) => s.appInfo?.secretBackend)
-  const real = backend === undefined || backend === 'os-keychain'
+  const storage = useKeyStorage()
+  useWarnUnsaved(token, `The ${label} ${word}`)
 
   const save = async (): Promise<void> => {
     setBusy('save')
     try {
       replace(await api.integrations.setSecret(kind, token))
       setToken('')
-      toast.success(`${label} ${word} saved`, `${real ? 'It is stored in your keychain.' : describeSecretBackend(backend).where} Use Test connection to check it.`)
+      toast.success(`${label} ${word} saved`, 'Use Test connection to check it.')
     } catch (error) {
       toast.error(`Could not save the ${word}`, errorMessage(error))
     } finally {
@@ -97,7 +98,7 @@ export function TokenField({ kind, status }: { kind: IntegrationKind; status: In
   const remove = async (): Promise<void> => {
     const ok = await confirm({
       title: `Remove the ${label} ${word}?`,
-      message: `${label} stops working in Forgeloop until you add a ${word} again. The ${word} itself stays valid in ${label}; revoke it there if you no longer need it.`,
+      message: `${label} stops working in Forgeloop until you add ${aWord} again. The ${word} itself stays valid in ${label}; revoke it there if you no longer need it.`,
       confirmLabel: `Remove ${word}`,
       danger: true
     })
@@ -116,13 +117,15 @@ export function TokenField({ kind, status }: { kind: IntegrationKind; status: In
   return (
     <Field
       label={`${label} ${word}`}
-      hint={status?.hasSecret ? `${/^[aeiou]/i.test(word) ? 'An' : 'A'} ${word} is stored${real ? ' in your keychain' : ' (weak protection: no OS keychain found)'}. Paste a new one to replace it.` : real ? `Paste ${aWord}. It is encrypted with your keychain and never shown again.` : `Paste ${aWord}. ${describeSecretBackend(backend).where}`}
+      hint={status?.hasSecret ? `Stored. ${storage.where}` : storage.where}
     >
       {(id) => (
         <div className="token-row">
-          <SecretField labels={{ show: 'Show key', hide: 'Hide key' }}
+          <SecretField
+            labels={{ show: `Show ${word}`, hide: `Hide ${word}` }}
             id={id}
-            placeholder={status?.hasSecret ? '•••••••••••• (stored)' : `Paste ${word}`}
+            disabled={storage.unavailable}
+            placeholder={status?.hasSecret ? 'Paste a new one to replace it' : `Paste your ${word}`}
             value={token}
             onChange={(e) => setToken(e.target.value)}
             onKeyDown={(e) => {
@@ -133,7 +136,7 @@ export function TokenField({ kind, status }: { kind: IntegrationKind; status: In
             }}
           />
           {status?.hasSecret ? <Button variant="danger" icon="trash" loading={busy === 'remove'} disabled={busy === 'save'} onClick={() => void remove()}>Remove</Button> : null}
-          <Button variant="primary" loading={busy === 'save'} disabled={token.trim() === '' || busy === 'remove'} onClick={() => void save()}>Save</Button>
+          <Button loading={busy === 'save'} disabled={token.trim() === '' || busy === 'remove' || storage.unavailable} onClick={() => void save()}>Save</Button>
         </div>
       )}
     </Field>
@@ -158,30 +161,26 @@ export function Connection({ kind, status }: { kind: IntegrationKind; status: In
   }
 
   return (
-    <div className="connection" aria-live="polite">
-      <div className="connection__row">
+    <div className="settings-part" aria-live="polite">
+      <div className="settings-line">
         <Button icon="refresh" loading={busy} disabled={!status?.enabled || !status.configured} onClick={() => void test()}>Test connection</Button>
         {status ? (
-          <span className="connection__state">
+          <span>
             {kind === 'obsidian' ? (
-              status.configured ? <Badge tone="success" icon="checkCircle">Vault found</Badge> : <Badge tone="warning" icon="alert">No vault</Badge>
-            ) : status.account ? <Badge tone="success" icon="checkCircle">Connected as {status.account}</Badge> : status.configured ? <Badge icon="key">{kind === 'typesafe' || kind === 'linear' ? 'Key stored' : kind === 'slack' ? 'Webhook stored' : 'Token stored'}</Badge> : <Badge tone="warning" icon="alert">{kind === 'typesafe' || kind === 'linear' ? 'No key' : kind === 'slack' ? 'No webhook' : 'No token'}</Badge>}
+              status.configured ? <span className="settings-state"><Icon name="checkCircle" size={12} /> Vault found</span> : <Badge tone="warning" icon="alert">No vault</Badge>
+            ) : status.account ? <span className="settings-state"><Icon name="checkCircle" size={12} /> Connected as {status.account}</span> : status.configured ? <span className="settings-state"><Icon name="key" size={12} /> {kind === 'typesafe' || kind === 'linear' ? 'Key stored' : kind === 'slack' ? 'Webhook stored' : 'Token stored'}</span> : <Badge tone="warning" icon="alert">{kind === 'typesafe' || kind === 'linear' ? 'No key' : kind === 'slack' ? 'No webhook' : 'No token'}</Badge>}
           </span>
         ) : null}
       </div>
-      {status && !status.account ? <p className="muted connection__detail">{status.detail}</p> : null}
+      {status && !status.account ? <p className="muted">{status.detail}</p> : null}
       {failure ? (
-        <Callout tone="danger" role="alert" icon={<Icon name="errorCircle" size={16} />} title="Connection failed">
-{failure}
-</Callout>
+        <Callout tone="danger" role="alert" icon={<Icon name="errorCircle" size={16} />} title="Connection failed">{failure}</Callout>
       ) : null}
       {status?.warnings.map((warning) => (
-        <Callout tone="warning" key={warning} role="note" icon={<Icon name="alert" size={16} />}>
-{warning}
-</Callout>
+        <Callout tone="warning" key={warning} role="note" icon={<Icon name="alert" size={16} />}>{warning}</Callout>
       ))}
       {status?.fix && !failure ? (
-        <p className="check__fix"><Icon name="arrowRightSmall" size={13} /> <span><strong>Fix:</strong> {status.fix}</span></p>
+        <p className="check__fix"><strong>Fix:</strong> {status.fix}</p>
       ) : null}
     </div>
   )

@@ -30,7 +30,7 @@ export function providerStatus(
   tests: Readonly<Record<string, ProviderTestRecord>> = {},
   now = Date.now()
 ): ProviderStatus {
-  if (!provider.enabled) return { ready: false, label: 'Disabled' }
+  if (!provider.enabled) return { ready: false, label: 'Off' }
   if (isCommandProvider(provider)) {
     if (!provider.command?.trim()) return { ready: false, label: 'No command set' }
     const check = checks.find((c) => c.id === `cli:${provider.id}`)

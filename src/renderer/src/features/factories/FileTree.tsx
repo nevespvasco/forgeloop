@@ -70,7 +70,7 @@ export function FileTree({ projectPath, include, scope, revision = 0, showIgnore
             role="checkbox"
             aria-checked={selected ? true : inherited ? 'mixed' : false}
             className={`tree__check${selected ? ' is-on' : inherited ? ' is-inherited' : ''}`}
-            title={ignored ? `Ignored by ${node.ignoredBy}` : inherited ? 'Included through a parent folder' : selected ? 'Remove from context' : 'Add to context'}
+            title={ignored ? `Ignored by ${node.ignoredBy}` : inherited ? 'Included through a parent folder' : selected ? 'Do not send to the model' : 'Send to the model'}
             aria-label={`Include ${node.path}`}
             disabled={ignored && !selected}
             onClick={() => onToggle(node.path)}

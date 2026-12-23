@@ -1,4 +1,5 @@
 import type { RunStatus } from '@shared/domain'
+import { RUN_STATUS_LABEL } from './runs'
 
 /** A set of History filters kept under a name. Ids of factories and projects, never their text. */
 export interface SavedView {
@@ -57,7 +58,7 @@ export const removeView = (views: readonly SavedView[], id: string): SavedView[]
 /** A readable name from the filters: `Failed · Feature builder · "login"`. */
 export function describeFilters(f: Omit<SavedView, 'id' | 'name'>, factoryName: (id: string) => string | undefined, projectName: (id: string) => string | undefined): string {
   const parts = [
-    f.status ? f.status.replace('-', ' ').replace(/^./, (c) => c.toUpperCase()) : '',
+    f.status ? RUN_STATUS_LABEL[f.status] : '',
     f.factoryId ? (factoryName(f.factoryId) ?? 'A factory') : '',
     f.projectId ? (projectName(f.projectId) ?? 'A project') : '',
     f.archived === 'only' ? 'Archived' : f.archived === 'include' ? 'With archived' : '',

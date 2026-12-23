@@ -9,12 +9,14 @@ import { BrowserWindow, Menu, app, dialog, ipcMain, safeStorage, session, shell,
 import { IPC } from '@shared/api'
 import type { RunEvent } from '@shared/domain'
 import { isLoopbackHttpUrl } from '@shared/domain-helpers'
+import { describeUnsaved, toUnsavedKinds } from '@shared/unsaved'
 import type { Host } from '@core/app-services'
 import { errorMessage } from '@core/errors'
 import { createEventCoalescer } from '@core/engine/event-coalescer'
 import { createSiblingLauncher, nodeSiblingDeps, type SiblingDescriptor } from '@core/sibling-launcher'
 import type { Cipher } from '@core/store/secrets'
 import { capturePage } from './capture-page'
+import { createLeaveGuard } from './leave-guard'
 import { createHostUpdater } from './updater'
 import { loadWindowState, trackWindowState } from './window-state'
 
@@ -94,6 +96,23 @@ export function createShell(options: ShellOptions): Shell {
   let mainWindow: BrowserWindow | null = null
   const focusedWindow = (): BrowserWindow | undefined => BrowserWindow.getFocusedWindow() ?? mainWindow ?? undefined
 
+  // Asked here and not by the page (`beforeunload`): Electron asks a page only after `before-quit`, when the services are stopped.
+  const guard = createLeaveGuard(async (unsaved) => {
+    const win = mainWindow
+    const question = {
+      type: 'warning' as const,
+      title: options.appName,
+      message: 'Discard your unsaved changes?',
+      detail: `You changed ${describeUnsaved(unsaved)} and have not saved. Closing now loses what you changed.`,
+      buttons: ['Discard changes', 'Cancel'],
+      defaultId: 1,
+      cancelId: 1
+    }
+    if (win?.isMinimized()) win.restore()
+    const { response } = win ? await dialog.showMessageBox(win, question) : await dialog.showMessageBox(question)
+    return response === 0
+  })
+
   const isTrustedSender = (contents: WebContents, url: string | undefined): boolean => {
     if (!url) return false
     if (isDev) return url.startsWith(process.env.ELECTRON_RENDERER_URL as string)
@@ -141,7 +160,19 @@ export function createShell(options: ShellOptions): Shell {
         console.error('The app could not start:', error)
         app.exit(1)
       })
-      app.on('before-quit', () => services?.shutdown())
+      app.on('before-quit', (event) => {
+        if (guard.holds()) {
+          event.preventDefault()
+          void guard.mayLeave().then((leave) => {
+            if (!leave) return
+            guard.release()
+            app.quit()
+          })
+          return
+        }
+        guard.release() // the services stop now, so the window may no longer refuse to close
+        services?.shutdown()
+      })
       app.on('window-all-closed', () => {
         if (process.platform !== 'darwin') app.quit()
       })
@@ -162,7 +193,7 @@ export function createShell(options: ShellOptions): Shell {
         ...(options.forgeloopMcp === false ? {} : { forgeloopMcp: scriptLauncher('forgeloop-mcp.mjs') }),
         ...(options.acpRelay === false ? {} : { acpRelay: scriptLauncher('forgeloop-acp.mjs') }),
         ...(options.sibling ? { sibling: createSiblingLauncher(options.sibling, nodeSiblingDeps((url) => shell.openExternal(url))) } : {}),
-        updater: createHostUpdater(),
+        updater: createHostUpdater(guard),
         publishUpdateStatus(status) {
           for (const win of BrowserWindow.getAllWindows()) if (!win.isDestroyed()) win.webContents.send(IPC.update, status)
         },
@@ -208,6 +239,7 @@ export function createShell(options: ShellOptions): Shell {
         publish: (event: RunEvent) => events.publish(event),
         // After "Erase everything": leave the IPC reply time to arrive, then start again on the empty folder (ADR-0062).
         restart() {
+          guard.release() // the data is gone: no unsaved edit may keep the app open
           setImmediate(() => {
             app.relaunch()
             app.quit()
@@ -218,6 +250,9 @@ export function createShell(options: ShellOptions): Shell {
     },
 
     registerIpc(api, ready, isMethod) {
+      ipcMain.on(IPC.unsaved, (event, kinds: unknown) => {
+        if (isTrustedSender(event.sender, event.senderFrame?.url)) guard.report(toUnsavedKinds(kinds))
+      })
       ipcMain.handle(IPC.invoke, async (event, method: unknown, args: unknown) => {
         try {
           if (!isTrustedSender(event.sender, event.senderFrame?.url)) throw new Error('Untrusted sender.')
@@ -277,8 +312,21 @@ export function createShell(options: ShellOptions): Shell {
       mainWindow = win
       trackWindowState(win, statePath, state.maximized)
       win.once('ready-to-show', () => win.show())
+      win.on('close', (event) => {
+        if (!guard.holds()) return
+        event.preventDefault()
+        void guard.mayLeave().then((leave) => {
+          if (!leave || win.isDestroyed()) return
+          guard.release()
+          win.close()
+        })
+      })
+      // A page that is gone (reloaded, crashed, closed) took its edits with it; on macOS the app lives on and a new window is guarded again.
+      win.webContents.on('did-navigate', () => guard.report([]))
+      win.webContents.on('render-process-gone', () => guard.report([]))
       win.on('closed', () => {
         if (mainWindow === win) mainWindow = null
+        guard.reset()
       })
       if (isDev) await win.loadURL(process.env.ELECTRON_RENDERER_URL as string)
       else await win.loadFile(join(import.meta.dirname, '../renderer/index.html'))

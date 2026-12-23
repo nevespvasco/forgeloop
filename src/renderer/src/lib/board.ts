@@ -85,8 +85,8 @@ export function overlayLive(rows: readonly RunSummary[], live: Readonly<Record<s
     const current = live[row.id]
     return current ? { ...row, status: current.status, finishedAt: current.finishedAt, usage: current.usage } : row
   })
-  // A run that just started may not be in the list yet.
-  for (const run of Object.values(live)) if (!known.has(run.id)) merged.push(run)
+  // A run that just started may not be in the list yet. One that ended and is not in it was archived or deleted.
+  for (const run of Object.values(live)) if (!known.has(run.id) && (run.status === 'running' || run.status === 'awaiting-approval')) merged.push(run)
   return merged
 }
 

@@ -43,6 +43,14 @@
   gap: 0.125rem;
   margin-left: 0.25rem;
 }
+/* On the light primary button the key caps are drawn in the button's own text colour, or nobody can read them. */
+.btn--primary .kbd-group > * {
+  color: inherit;
+  background: none;
+  border-color: currentcolor;
+  box-shadow: inset 0 0 0 1px currentcolor;
+  opacity: 0.65;
+}
 @keyframes spin {
   to {
     transform: rotate(360deg);
@@ -307,9 +315,19 @@
   font-weight: 600;
   line-height: 1.125rem;
   text-align: center;
+  color: var(--text-muted);
+  background: var(--bg-active);
+  border-radius: 999px;
+}
+/* The accent is only for a count that asks something of the person (ADR-0177). */
+.tabs__badge--attention {
   color: var(--accent-contrast);
   background: var(--accent);
-  border-radius: 999px;
+}
+
+/* The kit's select draws its own edge; without this the browser adds a second one. */
+:where(select) {
+  border: 0;
 }
 
 /* ---------- Badges & status ---------- */
@@ -435,6 +453,10 @@
   z-index: 90;
   /* A dialog the kit opened blocks the pointer on the rest of the page; a notification (Undo) must stay reachable. */
   pointer-events: auto;
+  /* Over the end of the sidebar: the kit has no such corner, and the others cover the buttons of a pane. */
+  left: 1rem;
+  translate: none;
+  transform: none;
 }
 
 /* ---------- Fields ---------- */
@@ -460,8 +482,10 @@
   color: var(--text);
 }
 .field__hint {
-  font-size: var(--text-xs);
-  color: var(--text-faint);
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  color: var(--text-muted);
 }
 .field__hint--warning {
   color: var(--warning);
@@ -521,8 +545,57 @@ textarea.input--mono,
   font-weight: 500;
 }
 .switch-row__description {
-  font-size: var(--text-xs);
+  max-width: 40rem;
+  font-size: var(--text-sm);
+  line-height: 1.45;
   color: var(--text-muted);
+}
+
+/* ---------- More options: rarely changed settings behind one line that is always there (components/MoreOptions.tsx) ---------- */
+.more-options {
+  min-width: 0;
+  border-top: 1px solid var(--border);
+}
+.more-options__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--control-lg);
+  padding: var(--space-2) 0;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  text-align: left;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.more-options__head:hover {
+  color: var(--text);
+}
+.more-options__head:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.more-options__chevron {
+  flex: none;
+  transition: transform var(--dur) var(--ease);
+}
+.more-options--open .more-options__chevron {
+  transform: rotate(90deg);
+}
+.more-options__label {
+  flex: none;
+  font-weight: 500;
+}
+.more-options__note {
+  min-width: 0;
+  color: var(--text-faint);
+}
+.more-options__note--issue {
+  color: var(--warning);
+}
+.more-options__body {
+  padding: var(--space-2) 0 var(--space-3);
 }
 
 /* ---------- Cards ---------- */
@@ -734,23 +807,6 @@ textarea.input--mono,
   font-size: var(--text-xs);
 }
 
-/* A titled group of related switches and fields inside a step (ADR-0039). */
-.field-group {
-  display: grid;
-  gap: var(--space-3);
-  margin: 0;
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  min-width: 0;
-}
-.field-group__legend {
-  padding: 0 var(--space-2);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  color: var(--text-muted);
-}
-
 /* ---------- Filter list: a list built for many items ---------- */
 .filter-list {
   display: flex;
@@ -901,19 +957,6 @@ details[open]::details-content {
   }
 }
 
-/* An empty state arrives in a short stagger, once. */
-.empty > * {
-  animation: empty-in var(--dur-base) var(--ease-out) both;
-}
-.empty > :nth-child(2) {
-  animation-delay: var(--stagger);
-}
-.empty > :nth-child(3) {
-  animation-delay: calc(var(--stagger) * 2);
-}
-.empty > :nth-child(4) {
-  animation-delay: calc(var(--stagger) * 3);
-}
 @keyframes empty-in {
   from {
     opacity: 0;
@@ -972,39 +1015,6 @@ details[open]::details-content {
   from {
     stroke-dashoffset: 14;
   }
-}
-.chev {
-  display: inline-flex;
-  transition: transform var(--dur-base) var(--ease-out);
-}
-.chev--open {
-  transform: rotate(180deg);
-}
-/* Cards of a grid arrive in a short stagger, the first dozen only. */
-.card-grid > *,
-.board__cards > li {
-  animation: empty-in var(--dur-base) var(--ease-out) both;
-}
-.card-grid > :nth-child(2),
-.board__cards > li:nth-child(2) {
-  animation-delay: calc(var(--stagger) * 1);
-}
-.card-grid > :nth-child(3),
-.board__cards > li:nth-child(3) {
-  animation-delay: calc(var(--stagger) * 2);
-}
-.card-grid > :nth-child(4),
-.board__cards > li:nth-child(4) {
-  animation-delay: calc(var(--stagger) * 3);
-}
-.card-grid > :nth-child(5) {
-  animation-delay: calc(var(--stagger) * 4);
-}
-.card-grid > :nth-child(6) {
-  animation-delay: calc(var(--stagger) * 5);
-}
-.card-grid > :nth-child(n + 7) {
-  animation-delay: calc(var(--stagger) * 6);
 }
 /* A slow, faint grid behind a full-size empty state, fading out at the edges. */
 .empty:not(.empty--compact) {
@@ -1106,14 +1116,10 @@ details[open]::details-content {
   transform-origin: center;
 }
 .kind-glyph[data-live] > svg,
-.step-card:hover .kind-glyph > svg,
-.step-card--open .kind-glyph > svg {
+.step-card:hover .kind-glyph > svg {
   animation-duration: 1.6s;
   animation-timing-function: var(--ease);
   animation-iteration-count: infinite;
-}
-.step-card:not(:hover):not(.step-card--open) .kind-glyph:not([data-live]) > svg {
-  animation: none;
 }
 /* plan: the lines are written, left to right */
 .kind-glyph[data-anim='plan'] > svg {
@@ -1140,9 +1146,6 @@ details[open]::details-content {
 .kind-glyph[data-anim='test'] > svg path:last-child {
   stroke-dasharray: 14;
   animation: kind-tick 1.6s var(--ease) infinite;
-}
-.step-card:not(:hover):not(.step-card--open) .kind-glyph[data-anim='test']:not([data-live]) > svg path:last-child {
-  animation: none;
 }
 .kind-glyph[data-anim='test'] > svg {
   animation: none !important;
@@ -1219,24 +1222,17 @@ details[open]::details-content {
   25% { transform: rotate(-9deg); }
   75% { transform: rotate(9deg); }
 }
+.step-card:not(:hover) .kind-glyph:not([data-live]) > svg {
+  animation: none;
+}
+.step-card:not(:hover) .kind-glyph[data-anim='test']:not([data-live]) > svg path:last-child {
+  animation: none;
+}
 @media (prefers-reduced-motion: reduce) {
   .kind-glyph > svg,
   .kind-glyph[data-anim='test'] > svg path:last-child {
     animation: none !important;
   }
-}
-
-/* ---------- For each item (ADR-0072) ---------- */
-.settings-subsection {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  margin-top: var(--space-5);
-  padding-top: var(--space-5);
-  border-top: 1px solid var(--border);
-}
-.settings-subsection .design__heading {
-  margin: 0;
 }
 /* for-each: the stack splits into copies and comes back together */
 .kind-glyph[data-anim='for-each'] > svg {

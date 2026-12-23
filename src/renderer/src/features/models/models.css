@@ -49,16 +49,6 @@
   flex-direction: column;
   gap: var(--space-3);
 }
-.model-strategy__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-.model-strategy__head .design__heading {
-  margin: 0;
-}
 
 .step-models {
   width: 100%;
@@ -112,16 +102,6 @@
 .step-models__note {
   font-size: var(--text-xs);
 }
-
-.models-order {
-  margin: 0 0 var(--space-3);
-  padding-left: var(--space-5);
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-}
-.models-order li + li {
-  margin-top: var(--space-1);
-}
 .model-strategy .factory-settings__title {
   margin: var(--space-2) 0 0;
 }
@@ -144,21 +124,41 @@
   margin-top: var(--space-1);
   color: var(--text-muted);
 }
-.model-strategy__actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
 .tier-suggestion__why {
   font-size: var(--text-sm);
 }
 
-.model-strategy__advanced {
+/* Settings → Models: one provider, a field per level across the width. */
+.provider-models {
+  padding: var(--space-3) var(--page-pad);
+}
+.provider-models + .provider-models {
+  margin-top: var(--space-2);
+}
+.provider-models__head {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding-top: var(--space-2);
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+.provider-models__head h3 {
+  flex: 1;
+  font-size: var(--text-base);
+  font-weight: 500;
+}
+.provider-models__levels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: var(--space-3) var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.provider-models__levels label {
+  display: block;
+  margin-bottom: var(--space-1);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
 }
 
 /* Settings → Models: a factory row in "Use in factories". */

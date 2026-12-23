@@ -1,42 +1,42 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { AgentPlan } from 'aifactory-ui'
-import { ChatComposer } from 'aifactory-ui'
+import { AgentPlan, ChatComposer } from 'aifactory-ui'
 import type { SetupProposal } from '@shared/api'
+import type { RunStatus } from '@shared/domain'
 import { newId } from '@shared/domain-helpers'
 import { api } from '@/api'
-import { Badge, StatusPill } from '@/components/Badge'
 import { Button } from '@/components/Button'
-import { Card } from '@/components/Card'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Icon } from '@/components/Icon'
 import { Link } from '@/components/Link'
-import { KindGlyph } from '@/components/KindGlyph'
+import { PageHeader } from '@/components/PageHeader'
+import { Row, Rows, RowsHeading } from '@/components/Rows'
+import { SkeletonBlock } from '@/components/Skeleton'
+import { SplitView } from '@/components/SplitView'
 import { ThinkingIndicator } from '@/components/ThinkingIndicator'
 import { pendingDecisions } from '@/lib/decisions'
+import { overlayLive } from '@/lib/board'
 import { errorMessage } from '@/lib/errors'
-import { factoryState } from '@/lib/factoryBoard'
 import { formatRelative, pluralize } from '@/lib/format'
 import { useAsync, useDocumentTitle } from '@/lib/hooks'
 import { composeBrief, factoryFromProposal, latestProposal, proposalName, userRequests, type ChatTurn } from '@/lib/homeChat'
+import { RUN_STATUS_LABEL } from '@/lib/runs'
 import { createStep, KIND_META } from '@/lib/steps'
-import { applyPlanEdits, toPlanSteps, type KitPlanStep } from '@/kit/plan'
-import { FactoryCard, useLastRuns, useSchedules } from '@/features/factories/list/FactoryCard'
+import { applyPlanEdits, toPlanSteps } from '@/kit/plan'
 import { OnboardingCard } from '@/features/factories/list/OnboardingCard'
+import { addProjectFromFolder } from '@/features/projects/projectActions'
+import { gateLabel } from '@/features/runs/GatePanel'
 import { openFactory } from '@/features/factories/newFactory'
 import { isProviderUsable, useCatalog } from '@/state/catalog'
 import { hasProviderFailure, useDoctor } from '@/state/doctor'
 import { useLiveSummaries, useRuns } from '@/state/runs'
 import { toast } from '@/state/toasts'
-import { useUi } from '@/state/ui'
 import { rememberProject, rememberedProject, useComposerSeed } from './homeProject'
 import './home.css'
-import '@/features/factories/list/list.css'
 
 const EXAMPLES = [
   'Review every pull request for security issues and leave the findings as a comment',
   'Fix the failing tests one at a time, with a review after each fix',
-  'Write release notes from the pull requests merged since the last tag',
-  'Add an API endpoint with input validation and tests'
+  'Write release notes from the pull requests merged since the last tag'
 ]
 
 const THINKING = ['Reading what you asked', 'Choosing the steps', 'Picking a model for each step', 'Checking which skills fit']
@@ -44,9 +44,9 @@ const THINKING = ['Reading what you asked', 'Choosing the steps', 'Picking a mod
 /**
  * The conversation on Home (ADR-0087, amending ADR-0082): it drafts one factory. The first message says what the factory should do; each later
  * message changes the draft, and the planner answers with the whole factory again. Nothing is saved until "Create factory";
- * the conversation lives as long as the page.
+ * the conversation lives as long as the page. Beside it stands `activity` before the first message, and the draft after it.
  */
-function DraftChat({ below }: { below: ReactNode }) {
+function DraftChat({ activity }: { activity: ReactNode }) {
   const projects = useCatalog((s) => s.projects.data)
   const projectsState = useCatalog((s) => s.projects.state)
   const factories = useCatalog((s) => s.factories.data)
@@ -63,13 +63,13 @@ function DraftChat({ below }: { below: ReactNode }) {
   const [busy, setBusy] = useState(false)
   const [creating, setCreating] = useState(false)
   const requestId = useRef(0)
-  const endRef = useRef<HTMLDivElement>(null)
+  const logRef = useRef<HTMLDivElement>(null)
 
   // A follow-up the agent proposed arrives as a seed (ADR-0084): it fills the composer once and picks its project.
   const seed = useComposerSeed((s) => s.seed)
   useEffect(() => {
     if (!seed) return
-    setDraft(seed.task)
+    if (seed.task) setDraft(seed.task)
     if (seed.projectId) setProjectIdState(seed.projectId)
     useComposerSeed.getState().set(undefined)
   }, [seed])
@@ -82,7 +82,12 @@ function DraftChat({ below }: { below: ReactNode }) {
     []
   )
   useEffect(() => {
-    endRef.current?.scrollIntoView({ block: 'end', behavior: 'smooth' })
+    // Only what holds the conversation scrolls (both panes together where they are stacked): `scrollIntoView` would move the whole window with it.
+    const log = logRef.current
+    if (!log) return
+    const stacked = log.closest('.split--stack > div')
+    if (log.scrollHeight > log.clientHeight || !stacked) log.scrollTo({ top: log.scrollHeight, behavior: 'smooth' })
+    else stacked.scrollTo({ top: stacked.scrollTop + log.getBoundingClientRect().bottom - stacked.getBoundingClientRect().bottom + stacked.clientHeight / 2, behavior: 'smooth' })
   }, [turns.length, busy])
 
   const ask = async (conversation: readonly ChatTurn[]): Promise<void> => {
@@ -144,28 +149,25 @@ function DraftChat({ below }: { below: ReactNode }) {
   }
 
   if (projectsState !== 'ready' && openProjects.length === 0) {
-    return (
-      <div className="page home">
-        <div className="home__inner" aria-busy="true" />
-      </div>
-    )
+    return <div className="page"><h1 className="sr-only">Home</h1><div className="page__body"><SkeletonBlock rows={4} label="Loading projects" /></div></div>
   }
 
   if (!project) {
     return (
-      <div className="page home">
-        <div className="home__inner home__inner--center">
-          <EmptyState icon="folder" title="Add a project to start" description="A factory works in a project folder: its files are what the steps read and change.">
-            <Button variant="primary" icon="plus" onClick={() => useUi.getState().setNewFactoryOpen(true)}>Add a project folder…</Button>
-          </EmptyState>
-        </div>
+      <div className="page">
+        <h1 className="sr-only">Home</h1>
+        <EmptyState icon="folder" title="Add a project to start" description="A factory works in a project folder: the steps read and change its files.">
+          <Button variant="primary" icon="plus" onClick={() => void addProjectFromFolder()}>Add project…</Button>
+        </EmptyState>
       </div>
     )
   }
 
   const current = latestProposal(turns)
+  const started = turns.length > 0
+  const nameOf = (proposal: SetupProposal): string => proposalName(proposal, userRequests(turns)[0] ?? '', factories, project.id)
   // The kit names the text field by `labels.message`; keep the name the visible hint has always given it.
-  const composerHint = turns.length === 0 ? 'Describe what the factory should do…' : 'Ask for a change: add a step, drop one, use a cheaper model…'
+  const composerHint = turns.length === 0 ? 'Describe what the factory should do…' : 'Ask for a change…'
   const composer = (
     <ChatComposer
       className="home-composer"
@@ -177,186 +179,165 @@ function DraftChat({ below }: { below: ReactNode }) {
       size={turns.length === 0 ? 'default' : 'compact'}
       placeholder={composerHint}
       labels={{ message: composerHint }}
-      modes={openProjects.map((p) => ({ value: p.id, label: p.name, description: p.path }))}
-      mode={project.id}
-      onModeChange={setProjectId}
+      // The draft was made for one project's files and skills, so the project is chosen before the first message only.
+      {...(turns.length === 0
+        ? { modes: openProjects.map((p) => ({ value: p.id, label: p.name, description: p.path })), mode: project.id, onModeChange: setProjectId }
+        : {})}
     />
   )
 
   return (
-    <div className="page home">
-      <div className={`home__inner${turns.length === 0 ? ' home__inner--center' : ''}`}>
-        {turns.length === 0 ? (
-          <header className="home__hello">
-            <span className="home__mark" aria-hidden="true"><Icon name="sparkles" size={20} /></span>
-            <h1 className="home__title">What should a factory do?</h1>
-            <p className="home__lead">
-              Describe the work. Forgeloop drafts the steps, you change them by replying, and nothing is saved until you create it.
-            </p>
-          </header>
-        ) : (
-          <div className="home__bar">
-            <span className="home__bar-title">Drafting in <strong>{project.name}</strong></span>
-            <Button variant="ghost" size="sm" icon="refresh" onClick={startOver}>Start over</Button>
-          </div>
-        )}
-
-        {turns.length > 0 ? (
-          <div className="home__log" role="log" aria-label="Conversation" aria-live="polite">
-            {turns.map((turn) =>
-              turn.role === 'user' ? (
-                <div key={turn.id} className="home-msg home-msg--user">
-                  <p>{turn.text}</p>
-                </div>
-              ) : turn.kind === 'error' ? (
-                <div key={turn.id} className="home-msg home-msg--assistant">
-                  <Card>
-                    <ErrorState compact title="Could not draft the factory" message={turn.message} onRetry={turn === turns.at(-1) ? retry : undefined} />
-                  </Card>
-                </div>
-              ) : (
-                <div key={turn.id} className="home-msg home-msg--assistant">
-                  <ProposalCard
-                    proposal={turn.proposal}
-                    name={proposalName(turn.proposal, userRequests(turns)[0] ?? '', factories, project.id)}
-                    latest={turn.proposal === current}
-                    creating={creating}
-                    onCreate={(edited) => void create(edited)}
-                    onCancel={startOver}
-                  />
-                </div>
-              )
-            )}
-            {busy ? (
-              <div className="home-msg home-msg--assistant">
-                <ThinkingIndicator phases={THINKING} label="Drafting the factory" />
-              </div>
-            ) : null}
-            <div ref={endRef} />
-          </div>
-        ) : null}
-
-        <div className={turns.length === 0 ? 'home__compose' : 'home__compose home__compose--docked'}>{composer}</div>
-
-        {turns.length === 0 ? (
-          <ul className="home__examples" aria-label="Examples">
-            {EXAMPLES.map((example) => (
-              <li key={example}>
-                <Button variant="secondary" size="sm" onClick={() => setDraft(example)}>{example}</Button>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-
-        {turns.length === 0 ? below : null}
-      </div>
+    <div className="page">
+      {/* A finished draft has its own Start over beside Create. */}
+      {started ? <PageHeader title={`Drafting in ${project.name}`} actions={current ? undefined : <Button icon="refresh" onClick={startOver}>Start over</Button>} /> : null}
+      <SplitView
+        name="home"
+        detailLabel={started ? 'Draft' : 'Activity'}
+        initial={42}
+        detail={
+          !started ? (
+            activity
+          ) : current ? (
+            <DraftPlan key={turns.findLast((t) => t.role === 'assistant' && t.kind === 'proposal')?.id} proposal={current} name={nameOf(current)} creating={creating} onCreate={(edited) => void create(edited)} onCancel={startOver} />
+          ) : (
+            <p className="home-draft-empty">The draft of the steps shows up here.</p>
+          )
+        }
+      >
+        <div className={`home${started ? ' home--started' : ''}`}>
+          {started ? (
+            <div key="log" ref={logRef} className="home__log" role="log" aria-label="Conversation" aria-live="polite">
+              {turns.map((turn) =>
+                turn.role === 'user' ? (
+                  <p key={turn.id} className="home-msg">{turn.text}</p>
+                ) : turn.kind === 'error' ? (
+                  <ErrorState key={turn.id} compact title="Could not draft the factory" message={turn.message} onRetry={turn === turns.at(-1) ? retry : undefined} />
+                ) : (
+                  <Drafted key={turn.id} proposal={turn.proposal} name={nameOf(turn.proposal)} latest={turn.proposal === current} />
+                )
+              )}
+              {busy ? <ThinkingIndicator phases={THINKING} label="Drafting the factory" /> : null}
+            </div>
+          ) : (
+            <header key="hello" className="home__hello">
+              <h1 className="home__title">What should a factory do?</h1>
+              <p className="home__lead">Describe the work and get a draft of the steps. Nothing is saved until you create it.</p>
+            </header>
+          )}
+          <div key="compose" className="home__compose">{composer}</div>
+          {started ? null : (
+            <ul className="home__examples" aria-label="Examples">
+              {EXAMPLES.map((example) => (
+                <li key={example}>
+                  <Button variant="secondary" size="sm" onClick={() => setDraft(example)}>{example}</Button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </SplitView>
     </div>
   )
 }
 
-function Panel({ title, to, action, children }: { title: string; to?: Parameters<typeof Link>[0]['to']; action?: string; children: React.ReactNode }) {
+const strategyLabel = (proposal: SetupProposal): string => (proposal.modelStrategy === 'by-kind' ? 'A model per difficulty' : 'One model')
+
+/** The answer in the conversation. The latest draft's steps are beside it; an earlier one keeps its own here, to read. */
+function Drafted({ proposal, name, latest }: { proposal: SetupProposal; name: string; latest: boolean }) {
   return (
-    <section className="home-panel" aria-label={title}>
-      <header className="home-panel__head">
-        <h2 className="home-panel__title">{title}</h2>
-        {to && action ? <Link to={to} className="home-panel__more">{action}</Link> : null}
-      </header>
-      {children}
+    <section className={`home-drafted${latest ? '' : ' home-drafted--older'}`} aria-label={`${latest ? 'Draft' : 'Earlier draft'}: ${name}`}>
+      <h2>{name}</h2>
+      {proposal.description ? <p>{proposal.description}</p> : null}
+      <p className="faint">{latest ? '' : 'Earlier draft · '}{pluralize(proposal.steps.length, 'step')} · {strategyLabel(proposal)}</p>
+      {latest ? null : (
+        <ol>
+          {proposal.steps.map((step) => <li key={step.id}>{step.title} <span className="faint">· {KIND_META[step.kind].label}</span></li>)}
+        </ol>
+      )}
     </section>
   )
 }
 
-function NeedsYou() {
-  const live = useRuns((s) => s.live)
-  const decisions = useMemo(() => pendingDecisions(live).slice(0, 4), [live])
+/** The draft itself, in the right pane: the kit's plan, where the steps are renamed, moved, removed and added before the factory is made. */
+function DraftPlan({ proposal, name, creating, onCreate, onCancel }: { proposal: SetupProposal; name: string; creating: boolean; onCreate(proposal: SetupProposal): void; onCancel(): void }) {
+  const planSteps = useMemo(() => toPlanSteps(proposal.steps, (kind) => KIND_META[kind].label), [proposal])
   return (
-    <Panel title="Needs you" to={{ page: 'work', tab: 'decisions' }} action="Open decisions">
-      {decisions.length === 0 ? (
-        <p className="muted home-panel__empty">Nothing is waiting for you.</p>
-      ) : (
-        <ul className="home-list">
-          {decisions.map((d) => (
-            <li key={d.key}>
-              <Link to={{ page: 'work', tab: 'decisions' }} className="home-list__row">
-                <span className="truncate"><strong>{d.factoryName}</strong> <span className="muted">· {d.step.title}</span></span>
-                <time className="faint" dateTime={new Date(d.since).toISOString()}>{formatRelative(d.since)}</time>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
-    </Panel>
+    <div className="pane__scroll home-draft">
+      <AgentPlan
+        className="home-plan"
+        title={name}
+        steps={planSteps}
+        phase="edit"
+        hint="Rename or reorder the steps here."
+        onCancel={onCancel}
+        onRun={(steps) => onCreate({ ...proposal, steps: applyPlanEdits(proposal.steps, steps, (title) => ({ ...createStep('generate'), title })) })}
+        labels={{ run: creating ? 'Creating…' : 'Create factory', cancel: 'Start over' }}
+      />
+      <dl className="facts home-draft__facts">
+        <dt>Models</dt>
+        <dd>{strategyLabel(proposal)}</dd>
+        {proposal.skills.length > 0 ? <><dt>Skills</dt><dd>{proposal.skills.join(', ')}</dd></> : null}
+      </dl>
+    </div>
   )
 }
 
-function RecentRuns() {
+const NEEDS_SHOWN = 5
+const RUNS_SHOWN = 12
+
+/** Only what asks for attention is coloured. */
+const STATUS_TONE: Partial<Record<RunStatus, string>> = { failed: ' home-status--error', running: ' home-status--info' }
+
+/** What waits for a person, when something does, then the last runs. Null with neither: the pane is then not there at all. */
+function useActivity(): ReactNode {
+  const live = useRuns((s) => s.live)
+  const decisions = useMemo(() => pendingDecisions(live), [live])
   const started = useRuns((s) => s.startedTick)
   const finished = useRuns((s) => s.finishedTick)
-  const live = useLiveSummaries()
-  const { data, error } = useAsync(() => api.runs.list({ limit: 8 }), [finished, started])
-  const rows = useMemo(() => {
-    const byId = new Map((data ?? []).map((r) => [r.id, r]))
-    for (const run of Object.values(live)) byId.set(run.id, run)
-    return [...byId.values()].sort((a, b) => b.startedAt - a.startedAt).slice(0, 6)
-  }, [data, live])
+  const summaries = useLiveSummaries()
+  const { data, error, reload } = useAsync(() => api.runs.list({ limit: 20 }), [finished, started])
+  const runs = useMemo(() => {
+    // A run that waits is already in "Needs you".
+    return overlayLive(data ?? [], summaries).filter((r) => r.status !== 'awaiting-approval').sort((a, b) => b.startedAt - a.startedAt).slice(0, RUNS_SHOWN)
+  }, [data, summaries])
+  if (decisions.length === 0 && data !== undefined && !error && runs.length === 0) return null
   return (
-    <Panel title="Recent runs" to={{ page: 'history' }} action="History">
+    <div className="pane__scroll">
+      {decisions.length > 0 ? (
+        <section aria-label="Needs you">
+          <RowsHeading count={decisions.length} end={<Link to={{ page: 'needs-you' }}>{decisions.length > NEEDS_SHOWN ? 'See all' : 'Answer'}</Link>}>Needs you</RowsHeading>
+          <Rows label="Waiting for your answer">
+            {decisions.slice(0, NEEDS_SHOWN).map((d) => (
+              <Row key={d.key} to={{ page: 'needs-you' }} icon={<span className="home-waiting"><Icon name="bell" size={16} /></span>} title={gateLabel(d.step, d.gate)} sub={d.factoryName} end={formatRelative(d.since)} />
+            ))}
+          </Rows>
+        </section>
+      ) : null}
       {error ? (
-        <p className="muted home-panel__empty" role="alert">Could not load runs.</p>
+        <ErrorState compact title="Could not load runs" message={error} onRetry={reload} />
       ) : data === undefined ? (
-        <p className="muted home-panel__empty">Loading…</p>
-      ) : rows.length === 0 ? (
-        <p className="muted home-panel__empty">No runs yet.</p>
-      ) : (
-        <ul className="home-list">
-          {rows.map((r) => (
-            <li key={r.id}>
-              <Link to={{ page: 'history', runId: r.id }} className="home-list__row">
-                <span className="truncate">{r.factoryName}</span>
-                <span className="home-list__end">
-                  <StatusPill status={r.status} />
-                  <time className="faint" dateTime={new Date(r.startedAt).toISOString()}>{formatRelative(r.startedAt)}</time>
-                </span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
-    </Panel>
-  )
-}
-
-function RecentFactories() {
-  const all = useCatalog((s) => s.factories.data)
-  const lastRuns = useLastRuns()
-  const schedules = useSchedules()
-  const recent = useMemo(
-    () => all.filter((f) => f.archivedAt === undefined).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 6),
-    [all]
-  )
-  if (recent.length === 0) return null
-  return (
-    <section className="home-section" aria-label="Recent factories">
-      <header className="home-panel__head">
-        <h2 className="home-panel__title">Recent factories</h2>
-        <Link to={{ page: 'factories' }} className="home-panel__more">All factories</Link>
-      </header>
-      <ul className="card-grid factory-grid" aria-label="Recent factories">
-        {recent.map((factory) => {
-          const lastRun = lastRuns?.get(factory.id)
-          return <FactoryCard key={factory.id} factory={factory} state={factoryState(factory, lastRun)} lastRun={lastRun} runsKnown={lastRuns !== undefined} schedule={schedules.get(factory.id)} />
-        })}
-      </ul>
-    </section>
+        <div className="pane__body"><SkeletonBlock rows={5} label="Loading runs" /></div>
+      ) : runs.length > 0 ? (
+        <section aria-label="Recent runs">
+          <RowsHeading end={<Link to={{ page: 'history' }}>All runs</Link>}>Recent runs</RowsHeading>
+          <Rows label="Recent runs">
+            {runs.map((r) => (
+              <Row key={r.id} to={{ page: 'history', runId: r.id }} title={r.factoryName} sub={r.input} end={<><span className={`home-status${STATUS_TONE[r.status] ?? ''}`}>{RUN_STATUS_LABEL[r.status]}</span><span>{formatRelative(r.startedAt)}</span></>} />
+            ))}
+          </Rows>
+        </section>
+      ) : null}
+    </div>
   )
 }
 
 /**
- * Home: the conversation that drafts a factory (ADR-0087) and, below it, what needs you, recent runs and recent factories
- * (ADR-0082). With no usable provider the setup card takes the conversation's place: nothing could draft yet.
+ * Home: the conversation that drafts a factory (ADR-0087), with what needs you and the last runs in the pane beside it
+ * (ADR-0082, ADR-0177). With no usable provider the setup card takes the conversation's place: nothing could draft yet.
  */
 export function HomePage() {
   useDocumentTitle('Home · Forgeloop')
+  const activity = useActivity()
   const providers = useCatalog((s) => s.providers)
   const checks = useDoctor((s) => s.checks)
   const doctorState = useDoctor((s) => s.state)
@@ -368,83 +349,15 @@ export function HomePage() {
       ? hasProviderFailure(checks)
       : providers.state === 'ready' && !providers.data.some(isProviderUsable)
 
-  const below = (
-    <div className="home__below">
-      <div className="home__panels">
-        <NeedsYou />
-        <RecentRuns />
-      </div>
-      <RecentFactories />
-    </div>
-  )
-
   if (needsProvider) {
     return (
-      <div className="page home">
-        <div className="home__inner">
-          <OnboardingCard />
-          {below}
-        </div>
+      <div className="page">
+        <h1 className="sr-only">Home</h1>
+        <SplitView name="home" detailLabel="Activity" initial={42} detail={activity}>
+          <div className="home"><OnboardingCard /></div>
+        </SplitView>
       </div>
     )
   }
-  return <DraftChat below={below} />
-}
-
-function ProposalCard({ proposal, name, latest, creating, onCreate, onCancel }: { proposal: SetupProposal; name: string; latest: boolean; creating: boolean; onCreate(proposal: SetupProposal): void; onCancel(): void }) {
-  const [edited, setEdited] = useState<KitPlanStep[] | null>(null)
-  const planSteps = useMemo(() => toPlanSteps(proposal.steps, (kind) => KIND_META[kind].label), [proposal])
-  if (latest) {
-    return (
-      <Card className="home-proposal" aria-label={`Draft: ${name}`}>
-        <div className="home-proposal__facts">
-          <Badge icon="layers">{pluralize(proposal.steps.length, 'step')}</Badge>
-          <Badge>{proposal.modelStrategy === 'by-kind' ? 'A model per difficulty' : 'One model'}</Badge>
-          {proposal.skills.map((skill) => (
-            <Badge key={skill} tone="info" icon="bookmark">{skill}</Badge>
-          ))}
-        </div>
-        <AgentPlan
-          className="home-plan"
-          title={name}
-          steps={planSteps}
-          phase="edit"
-          hint="Rename or reorder the steps, or reply below to change the draft."
-          onStepsChange={setEdited}
-          onCancel={onCancel}
-          onRun={(steps) => onCreate({ ...proposal, steps: applyPlanEdits(proposal.steps, steps, (title) => ({ ...createStep('generate'), title })) })}
-          labels={{ run: creating ? 'Creating…' : 'Create factory', cancel: 'Start over' }}
-        />
-        {edited ? null : proposal.description ? <p className="home-proposal__description">{proposal.description}</p> : null}
-      </Card>
-    )
-  }
-  return (
-    <Card className={`home-proposal${latest ? '' : ' home-proposal--older'}`} aria-label={`Draft: ${name}`}>
-      <div className="home-proposal__head">
-        <div className="home-proposal__titles">
-          <h2 className="home-proposal__name">{name}</h2>
-          {proposal.description ? <p className="home-proposal__description">{proposal.description}</p> : null}
-        </div>
-        <Badge>Earlier draft</Badge>
-      </div>
-      <div className="home-proposal__facts">
-        <Badge icon="layers">{pluralize(proposal.steps.length, 'step')}</Badge>
-        <Badge>{proposal.modelStrategy === 'by-kind' ? 'A model per difficulty' : 'One model'}</Badge>
-        {proposal.skills.map((skill) => (
-          <Badge key={skill} tone="info" icon="bookmark">{skill}</Badge>
-        ))}
-      </div>
-      <ol className="home-proposal__steps">
-        {proposal.steps.map((step, i) => (
-          <li key={step.id} className="home-proposal__step">
-            <span className="home-proposal__index">{i + 1}</span>
-            <KindGlyph kind={step.kind} />
-            <span className="home-proposal__step-title truncate">{step.title}</span>
-            <span className="home-proposal__step-kind">{KIND_META[step.kind].label}</span>
-          </li>
-        ))}
-      </ol>
-    </Card>
-  )
+  return <DraftChat activity={activity} />
 }

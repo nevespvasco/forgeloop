@@ -36,7 +36,7 @@ export function SaveMemoryDialog({ run, step, onClose }: Props) {
     setBusy(true)
     try {
       await api.memory.save({ scope, title: title.trim(), text, pinned: false, source: { runId: run.id, path: step.path } })
-      toast.success('Saved to memory', title.trim() || step.title)
+      toast.success('Note saved', title.trim() || step.title)
       onClose()
     } catch (e) {
       setError(errorMessage(e))
@@ -49,8 +49,8 @@ export function SaveMemoryDialog({ run, step, onClose }: Props) {
     <Modal
       open={step !== null}
       onClose={onClose}
-      title="Save to memory"
-      description="Keep only the facts a later run needs and your project’s docs don’t already say: what this run did stays in History. Steps read memory through {{memory}}."
+      title="Save as a note"
+      description="Later runs read it where a step uses {{memory}}. Keep only the facts they need; what this run did stays in History."
       initialFocus={titleRef}
       footer={
         <>
@@ -65,7 +65,6 @@ export function SaveMemoryDialog({ run, step, onClose }: Props) {
             <TextInput
               id={id}
               ref={titleRef}
-              
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               onKeyDown={(e) => {
@@ -74,15 +73,15 @@ export function SaveMemoryDialog({ run, step, onClose }: Props) {
             />
           )}
         </Field>
-        <Field label="Scope">
+        <Field label="Who reads it">
           {(id) => (
             <Select id={id} value={scope} onChange={(e) => setScope(e.target.value)}>
-              <option value={run.factoryId}>{run.factoryName} · only this factory</option>
-              <option value="global">Global · every factory, every project</option>
+              <option value={run.factoryId}>Only {run.factoryName}</option>
+              <option value="global">Every factory, every project</option>
             </Select>
           )}
         </Field>
-        <Field label="Content" error={error}>
+        <Field label="Note" error={error}>
           {(id) => <TextArea id={id} mono rows={8} value={text} onChange={(e) => setText(e.target.value)} />}
         </Field>
         <NoteLength text={text} />

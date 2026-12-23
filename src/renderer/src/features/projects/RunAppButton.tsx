@@ -1,28 +1,26 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import type { AppRunConfig, AppRunStatus, Project } from '@shared/domain'
-import { appPlatformsOf, appRunIssues } from '@shared/domain-helpers'
+import { appPlatformsOf } from '@shared/domain-helpers'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
 import type { MenuItem } from '@/components/Menu'
 import { Modal } from '@/components/Modal'
 import { Icon } from '@/components/Icon'
-import { RunAppEditor } from './RunAppEditor'
+import { openRunAppSettings } from './projectDraft'
 import { errorMessage } from '@/lib/errors'
-import { isLive, openProjectApp, runProjectApp, saveRunApp, stopProjectApp, useProjectApp } from '@/state/appRun'
-import { toast } from '@/state/toasts'
+import { isLive, openProjectApp, runProjectApp, stopProjectApp, useProjectApp } from '@/state/appRun'
 
 const LABEL = { web: 'Web', android: 'Android', ios: 'iOS' } as const
 
 /** One line for the button's tooltip: what the saved settings would start. */
 function describeConfig(config: AppRunConfig | undefined): string {
-  if (!config) return 'Choose where to run this project’s app'
+  if (!config) return ''
   return `Runs on ${appPlatformsOf(config).map((p) => LABEL[p]).join(', ')}${config.web ? ` (${config.web.command.trim()})` : ''}`
 }
 
 /** What the app is doing and the choices over it, shared by the button and the menu entries of a title bar. */
 export function useRunApp(project: Project) {
   const statuses = useProjectApp(project.id)
-  const [setup, setSetup] = useState(false)
   const [logs, setLogs] = useState(false)
   const [starting, setStarting] = useState(false)
   const [stopping, setStopping] = useState(false)
@@ -31,12 +29,10 @@ export function useRunApp(project: Project) {
   const failed = statuses.filter((status) => status.state === 'failed')
   const busy = starting || live.some((status) => status.state === 'starting')
 
-  // `target` is the project as just saved by the dialog: this hook's own `project` is the one from before the save.
-  const start = async (target: Project = project): Promise<void> => {
-    if (!target.runApp) return setSetup(true)
+  const start = async (): Promise<void> => {
     setStarting(true)
     try {
-      await runProjectApp(target)
+      await runProjectApp(project)
     } finally {
       setStarting(false)
     }
@@ -54,15 +50,10 @@ export function useRunApp(project: Project) {
 
   /** The two choices over the app, for the title bar's one menu (ADR-0092). */
   const items: MenuItem[] = [
-    { id: 'run-app-setup', label: 'Run app settings…', icon: 'sliders', onSelect: () => setSetup(true) },
-    { id: 'run-app-logs', label: 'Show what the app printed…', icon: 'terminal', onSelect: () => setLogs(true), disabled: statuses.length === 0 }
+    { id: 'run-app-setup', label: project.runApp ? 'Run app settings' : 'Set up Run app', icon: 'sliders', onSelect: () => openRunAppSettings(project.id) },
+    ...(project.runApp || statuses.length > 0 ? [{ id: 'run-app-logs', label: 'Show what the app printed…', icon: 'terminal' as const, onSelect: () => setLogs(true), disabled: statuses.length === 0 }] : [])
   ]
-  const dialogs = (
-    <>
-      {setup ? <RunAppDialog project={project} onClose={() => setSetup(false)} onRun={(saved) => void start(saved)} /> : null}
-      {logs ? <AppLogDialog project={project} statuses={statuses} onClose={() => setLogs(false)} /> : null}
-    </>
-  )
+  const dialogs = logs ? <AppLogDialog project={project} statuses={statuses} onClose={() => setLogs(false)} /> : null
   return { project, live, web, failed, busy, stopping, start, stop, items, dialogs }
 }
 
@@ -74,12 +65,12 @@ export function WithRunApp({ project, children }: { project: Project; children(a
 }
 
 /**
- * Runs the project's app at any time, without a step (ADR-0065). The first press asks where (web, Android, iOS) and
- * remembers it in the project; after that it starts at once. While it runs the button shows Open and Stop. Its settings
- * and log are entries of the title bar's one menu (`useRunApp().items`).
+ * Runs the project's app at any time, without a step (ADR-0065). Shown once the project's Settings say how (or while something still
+ * runs); while it runs the button shows Open and Stop. Its settings and log are entries of the title bar's one menu.
  */
 export function RunAppButton({ app }: { app: RunApp }) {
   const { project, live, web, failed, busy, stopping } = app
+  if (!project.runApp && live.length === 0) return null
   return (
     <>
       {live.length > 0 ? (
@@ -96,63 +87,6 @@ export function RunAppButton({ app }: { app: RunApp }) {
         </span>
       ) : null}
     </>
-  )
-}
-
-/** Where the project's app runs. Starts from what is saved, or from a suggestion read from the project's files. */
-function RunAppDialog({ project, onClose, onRun }: { project: Project; onClose(): void; onRun(saved: Project): void }) {
-  const [draft, setDraft] = useState<AppRunConfig | undefined>(project.runApp)
-  const [saving, setSaving] = useState<'save' | 'run'>()
-  useEffect(() => {
-    if (project.runApp) return
-    let live = true
-    api.appRun
-      .suggest(project.id)
-      .then((suggested) => live && setDraft(Object.keys(suggested).length > 0 ? suggested : { web: { command: '', url: 'http://localhost:3000', readyTimeoutSec: 60, keep: 'until-stopped', open: true, screenshot: false } }))
-      .catch(() => live && setDraft({}))
-    return () => {
-      live = false
-    }
-  }, [project.id, project.runApp])
-
-  const issues = draft ? appRunIssues(draft) : {}
-  const first = Object.values(issues)[0]
-  const none = draft !== undefined && appPlatformsOf(draft).length === 0
-
-  const save = async (run: boolean): Promise<void> => {
-    if (!draft) return
-    setSaving(run ? 'run' : 'save')
-    try {
-      const saved = await saveRunApp(project, none ? undefined : draft)
-      onClose()
-      if (run && !none) onRun(saved)
-    } catch (error) {
-      toast.error('Could not save Run app settings', errorMessage(error))
-    } finally {
-      setSaving(undefined)
-    }
-  }
-
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      title="Run app"
-      description={`Where to run ${project.name}’s app. This is saved in the project, on this computer, and used by the Run app button. Pressing it starts what you set here.`}
-      size="lg"
-      footer={
-        <>
-          {none ? <Button variant="danger" disabled={!draft} loading={saving === 'save'} onClick={() => void save(false)}>Clear</Button> : null}
-          <span className="spacer" />
-          <Button onClick={onClose}>Cancel</Button>
-          {none ? null : <Button disabled={!draft || Boolean(first)} loading={saving === 'save'} onClick={() => void save(false)}>Save</Button>}
-          <Button variant="primary" icon="play" disabled={!draft || none || Boolean(first)} loading={saving === 'run'} onClick={() => void save(true)}>Save and run</Button>
-        </>
-      }
-    >
-      {draft ? <RunAppEditor app={draft} projectPath={project.path} tests={false} onChange={setDraft} /> : <p className="field__hint" role="status">Looking at the project…</p>}
-      {draft && first && !none ? <p className="field__hint" role="status">{first}</p> : null}
-    </Modal>
   )
 }
 

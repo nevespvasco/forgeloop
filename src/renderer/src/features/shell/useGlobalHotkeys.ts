@@ -58,7 +58,7 @@ export function useGlobalHotkeys(route: Route): void {
           ui.requestRun(route.id)
         }
       } else {
-        const page = PAGE_SHORTCUTS.find((p) => matchShortcut(event, p.key))
+        const page = PAGE_SHORTCUTS.find((p) => p.key !== undefined && matchShortcut(event, p.key))
         if (page) {
           event.preventDefault()
           navigate(page.route)
@@ -72,7 +72,7 @@ export function useGlobalHotkeys(route: Route): void {
         if (step === 'start') return
         if (step) {
           event.preventDefault()
-          navigate(step === 'decisions' ? { page: 'work', tab: 'decisions' } : { page: step } as Route)
+          navigate({ page: step } as Route)
           return
         }
         if (event.key === '?') {

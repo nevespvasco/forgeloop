@@ -9,6 +9,7 @@ import { useLevels } from '@/lib/useLevels'
 import { unavailableTierRows } from '@shared/provider-usage'
 import { levelLabel } from '@shared/domain-helpers'
 import { useCatalog } from '@/state/catalog'
+import { confirm } from '@/state/confirm'
 import { KIND_META } from '@/lib/steps'
 import { presetNameProblem } from './presetName'
 import { describePresetTiers } from './presetSummary'
@@ -27,7 +28,7 @@ export interface PresetDraft {
 
 interface Props {
   open: boolean
-  /** `new` and `customize` make a preset; `edit` changes the one in `initial.id`; `builtin` changes only the models of a built-in preset (its tiers are fixed). */
+  /** `new` and `customize` make a preset; `edit` changes the one in `initial.id`; `builtin` changes only the models of a built-in preset (its levels are fixed). */
   mode: 'new' | 'edit' | 'customize' | 'builtin'
   /** For `builtin`: which preset, and what to do with its models (undefined = back to the provider's default). */
   builtIn?: BuiltInPreset
@@ -45,7 +46,7 @@ const TITLES = { new: 'New preset', edit: 'Edit preset', customize: 'Customize a
 const SUBMIT = { new: 'Create preset', edit: 'Save changes', customize: 'Save as new preset', builtin: 'Save models' } as const
 
 /**
- * One editor for a preset (ADR-0059): the tier of each kind of step, and which provider and model each tier means. Used by
+ * One editor for a preset (ADR-0059): the level of each kind of step, and which provider and model each level means. Used by
  * Settings → Models (new, edit) and by a factory's "Customize…", which saves a new preset and switches the factory to it.
  */
 export function PresetEditorDialog({ open, mode, builtIn, initial, taken, count, onClose, onSave, onSaveModels }: Props) {
@@ -67,6 +68,14 @@ export function PresetEditorDialog({ open, mode, builtIn, initial, taken, count,
     // Only when the dialog opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
+
+  const startTiers = initial?.kindTiers ?? PRESET_TIERS.balanced
+  const changed = open && (name !== (initial?.name ?? '') || JSON.stringify(models ?? {}) !== JSON.stringify(initial?.tierModels ?? {}) || MODEL_STEP_KINDS.some((kind) => tiers[kind] !== startTiers[kind]))
+  // Closing with Escape or a click outside would otherwise lose what was typed without a word.
+  const close = async (): Promise<void> => {
+    if (changed && !(await confirm({ title: 'Discard your changes?', message: 'This preset has edits that are not saved.', confirmLabel: 'Discard', danger: true }))) return
+    onClose()
+  }
 
   const full = mode !== 'edit' && !builtin && count >= MAX_SAVED_PRESETS
   const providers = useCatalog((s) => s.providers.data)
@@ -97,13 +106,13 @@ export function PresetEditorDialog({ open, mode, builtIn, initial, taken, count,
   return (
     <Modal
       open={open}
-      onClose={onClose}
-      title={TITLES[mode]}
-      description={builtin ? `${builtIn ? PRESET_LABELS[builtIn] : 'This preset'} keeps its levels for each kind of step. Choose which provider and model each level uses; factories on it follow.` : 'How demanding each kind of step is, and which model each level uses. Factories that use the preset follow it.'}
+      onClose={() => void close()}
+      title={builtIn ? `Models of the ${PRESET_LABELS[builtIn]} preset` : TITLES[mode]}
+      description={builtin ? `Which provider and model each level of ${builtIn ? PRESET_LABELS[builtIn] : 'this preset'} uses. Factories on it follow.` : 'How demanding each kind of step is, and which model each level uses.'}
       size="lg"
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={() => void close()}>Cancel</Button>
           <Button variant="primary" disabled={(!!problem && touched) || !!goneProblem} onClick={submit}>{SUBMIT[mode]}</Button>
         </>
       }
@@ -117,7 +126,6 @@ export function PresetEditorDialog({ open, mode, builtIn, initial, taken, count,
               {(id) => (
                 <TextInput
                   id={id}
-                  
                   value={name}
                   maxLength={MAX_PRESET_NAME_CHARS + 20}
                   placeholder="e.g. Careful reviews"
@@ -131,7 +139,7 @@ export function PresetEditorDialog({ open, mode, builtIn, initial, taken, count,
                 />
               )}
             </Field>
-            <Field label="Start from" hint="Fills the tier of every kind of step below; change any of them afterwards.">
+            <Field label="Start from" hint="Fills the level of every kind of step below.">
               {(id) => (
                 <Select
                   id={id}
@@ -142,14 +150,14 @@ export function PresetEditorDialog({ open, mode, builtIn, initial, taken, count,
                     if (next) setTiers({ ...PRESET_TIERS[next] })
                   }}
                 >
-                  {start === '' ? <option value="">Current tiers</option> : null}
+                  {start === '' ? <option value="">Current levels</option> : null}
                   {BUILT_IN_PRESETS.map((preset) => (
                     <option key={preset} value={preset}>{PRESET_LABELS[preset]}</option>
                   ))}
                 </Select>
               )}
             </Field>
-            <ul className="kind-models__rows" aria-label="Tier for each kind of step">
+            <ul className="kind-models__rows" aria-label="Level for each kind of step">
               {MODEL_STEP_KINDS.map((kind) => (
                 <li key={kind} className="kind-models__row">
                   <label htmlFor={`preset-tier-${kind}`} className="kind-models__name">{KIND_META[kind].label}</label>
@@ -171,8 +179,8 @@ export function PresetEditorDialog({ open, mode, builtIn, initial, taken, count,
           </>
         )}
         <h3 id={headingId} className="factory-settings__title">Model for each level</h3>
-        <p className="faint">Each level can use a different provider. A level left on the factory’s or app’s provider uses that provider’s model for it (Settings → Models, “Default model per level”).</p>
-        <TierModelsEditor labelledBy={headingId} inheritLabel="Factory’s or app’s provider" value={models} onChange={setModels} />
+        <p className="faint">Each level can use a different provider. A level you leave open uses the factory’s provider, or the default one.</p>
+        <TierModelsEditor labelledBy={headingId} inheritLabel="Factory’s or default provider" value={models} onChange={setModels} />
         {goneProblem ? <p className="field__error" role="alert">{goneProblem}</p> : null}
       </div>
     </Modal>

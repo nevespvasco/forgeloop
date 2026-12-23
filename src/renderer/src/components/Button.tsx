@@ -35,7 +35,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       aria-keyshortcuts={shortcut ? shortcut.replace('mod', 'Control') : undefined}
       leadingIcon={icon ? <Icon name={icon} /> : undefined}
       trailingIcon={shortcut ? <Kbd shortcut={shortcut} /> : undefined}
-      className={`btn btn--${size}${loading ? ' btn--busy' : ''}${className ? ` ${className}` : ''}`}
+      className={`btn btn--${size}${variant === 'primary' ? ' btn--primary' : ''}${loading ? ' btn--busy' : ''}${className ? ` ${className}` : ''}`}
       {...rest}
     >
       {asChild ? children : children ? <span className="btn__label">{children}</span> : null}

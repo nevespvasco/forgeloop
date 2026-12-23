@@ -1,7 +1,7 @@
 import { hotStore } from './hot'
 import type { BoardSort, BoardTab } from '@/lib/factoryBoard'
 
-/** What History opens with when it is reached from the sidebar's "Clean up runs…" (ADR-0044). Consumed once. */
+/** What History opens with when it is reached from "Clean up runs…" (ADR-0044). Consumed once. */
 export interface HistoryScope {
   projectId?: string
   factoryId?: string
@@ -12,20 +12,15 @@ export interface HistoryScope {
 }
 
 interface TreeState {
-  /** Projects the user folded in the sidebar tree. Everything is open until it is folded. */
-  collapsed: Record<string, true>
-  /** The sidebar's "No project" group is folded the same way, under the key `none`. */
-  toggle(key: string): void
-  setOpen(key: string, open: boolean): void
   historyScope: HistoryScope | null
   setHistoryScope(scope: HistoryScope | null): void
-  /** A project chosen in the sidebar's "New from template…": the Templates page opens with it selected. Consumed once. */
+  /** A project chosen in its menu's "New from template…": the Templates page opens with it selected. Consumed once. */
   templatesProjectId: string | null
   setTemplatesProject(id: string | null): void
   /** The dialog for archived projects and factories. */
   archivedOpen: boolean
   setArchivedOpen(open: boolean): void
-  /** Factories picked in the sidebar with Cmd/Ctrl-click or Shift-click, to archive or delete together. */
+  /** Factories picked on the Factories page, to archive or delete together. */
   selected: Record<string, true>
   /** Where Shift-click extends a range from: the last factory clicked. */
   anchor: string | undefined
@@ -48,21 +43,6 @@ export interface BoardView {
 }
 
 export const useTree = hotStore<TreeState>(import.meta.hot, 'tree', (set) => ({
-  collapsed: {},
-  toggle: (key) =>
-    set((s) => {
-      const next = { ...s.collapsed }
-      if (next[key]) delete next[key]
-      else next[key] = true
-      return { collapsed: next }
-    }),
-  setOpen: (key, open) =>
-    set((s) => {
-      const next = { ...s.collapsed }
-      if (open) delete next[key]
-      else next[key] = true
-      return { collapsed: next }
-    }),
   historyScope: null,
   setHistoryScope: (historyScope) => set({ historyScope }),
   templatesProjectId: null,

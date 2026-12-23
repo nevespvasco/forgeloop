@@ -301,13 +301,16 @@ export async function fakeTypesafe(options: FakeTypesafeOptions = {}) {
 /** A fake OpenAI-compatible server: records every prompt and answers with `answer(prompt)`. */
 export async function fakeModel(answer: (prompt: string, n: number) => string = () => 'ok') {
   const prompts: string[] = []
+  /** The system text of each call, at the same index as its prompt. */
+  const systems: string[] = []
   const server = await startServer((_req, res, body) => {
     const payload = JSON.parse(body) as { messages: { role: string; content: string }[] }
+    systems.push(payload.messages.find((m) => m.role === 'system')?.content ?? '')
     prompts.push(payload.messages.at(-1)?.content ?? '')
     res.writeHead(200)
     res.end(`data: ${JSON.stringify({ choices: [{ delta: { content: answer(prompts.at(-1) ?? '', prompts.length) } }] })}\n\ndata: [DONE]\n\n`)
   })
-  return { url: `${server.url}/v1`, prompts }
+  return { url: `${server.url}/v1`, prompts, systems }
 }
 
 export async function harness(options: ServiceOptions = {}) {

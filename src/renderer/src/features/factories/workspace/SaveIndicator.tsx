@@ -7,9 +7,8 @@ export function SaveIndicator({ draft }: { draft: FactoryDraft }) {
   const { saveState, saveError, saveNow } = draft
   return (
     <span className={`save-indicator save-indicator--${saveState}`} role="status" aria-live="polite">
-      {saveState === 'saving' ? <><Spinner size={12} /> Saving…</> : null}
+      {saveState === 'saving' || saveState === 'dirty' ? <><Spinner size={12} /> Saving…</> : null}
       {saveState === 'saved' ? <><Icon name="check" size={12} /> Saved</> : null}
-      {saveState === 'dirty' ? <>Unsaved changes</> : null}
       {saveState === 'error' ? (
         <>
           <Icon name="alert" size={12} /> Save failed{saveError ? `: ${saveError}` : ''}

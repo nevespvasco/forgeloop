@@ -263,12 +263,12 @@ export function createMockApi(): FactoryApi {
       const fallback = resolution.providerId ? undefined : all.find((p) => p.enabled)
       const providerId = resolution.providerId ?? fallback?.id ?? 'mock'
       const provider = providers.get(providerId)
-      return { providerId, providerName: provider?.name ?? providerId, model: resolution.model ?? (fallback?.defaultModel || undefined), source: resolution.source, ...(provider?.pricing ? { pricing: provider.pricing } : {}) }
+      return { providerId, providerName: provider?.name ?? providerId, model: resolution.model ?? (fallback?.defaultModel || undefined), source: resolution.source, ...(providerId === 'claude-cli' ? { supportsCommandAccess: true, canEditProject: true } : {}), ...(provider?.pricing ? { pricing: provider.pricing } : {}) }
     },
     skills: (names, allowUser) => mockSkills.resolve(names, allowUser),
     memoryText: (factoryId) =>
       [...memory.values()]
-        .filter((m) => m.scope === 'global' || m.scope === factoryId)
+        .filter((m) => m.scope === 'global' || m.scope === factoryId || m.scope === `project:${factories.get(factoryId)?.projectId}`)
         .map((m) => `- ${m.title}: ${m.text}`)
         .join('\n'),
     itemText: (origin) => (origin ? detailFrom(seedFor(origin.ref)).text : ''),
@@ -472,7 +472,7 @@ export function createMockApi(): FactoryApi {
               ? `Connected as ${known.account}.`
               : `${kind === 'typesafe' || kind === 'linear' ? 'An API key' : kind === 'slack' ? 'A webhook URL' : 'A token'} is stored. Use Test connection to check it.`,
       warnings: configured && known ? known.warnings : [],
-      ...(config.enabled && !configured ? { fix: `Paste a ${label} ${secretWord} below, then test the connection.` } : {})
+      ...(config.enabled && !configured ? { fix: `Paste a ${label} ${secretWord}, then test the connection.` } : {})
     }
   }
 
@@ -1578,7 +1578,8 @@ export function createMockApi(): FactoryApi {
     onMenuCommand: () => () => undefined,
     updates: selfUpdate.updates,
     onUpdateStatus: selfUpdate.onUpdateStatus,
-    onAppRunStatus: (listener) => mockAppRun.subscribe(listener)
+    onAppRunStatus: (listener) => mockAppRun.subscribe(listener),
+    setUnsaved: () => undefined // a browser tab has no main process to ask
   }
   return api
 }

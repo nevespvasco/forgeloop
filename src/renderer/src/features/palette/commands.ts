@@ -3,6 +3,7 @@ import type { IconName } from '@/components/Icon'
 import { navigate, useRoute, type FactoryTab, type Route } from '@/lib/router'
 import { useAwaitingCount } from '@/state/runs'
 import { useNewFactoryActions } from '@/features/factories/newFactory'
+import { useTree } from '@/state/tree'
 import { useUi } from '@/state/ui'
 import { useSibling } from '@/state/sibling'
 
@@ -19,11 +20,13 @@ export interface PaletteItem {
   run(): void
 }
 
-type TopLevelRoute = Extract<Route, { page: 'home' | 'factories' | 'work' | 'history' | 'usage' | 'projects' | 'templates' | 'memory' | 'settings' }>
+type TopLevelRoute = Extract<Route, { page: 'home' | 'needs-you' | 'factories' | 'work' | 'history' | 'usage' | 'projects' | 'templates' | 'memory' | 'settings' }>
 
-export const PAGE_SHORTCUTS: { route: TopLevelRoute; label: string; icon: IconName; key: string }[] = [
+export const PAGE_SHORTCUTS: { route: TopLevelRoute; label: string; icon: IconName; key?: string }[] = [
   // Home is new and takes a new key, so the keys people already know do not move.
   { route: { page: 'home' }, label: 'Home', icon: 'sparkles', key: 'mod+9' },
+  // Reached with g then d, like before it had a page of its own.
+  { route: { page: 'needs-you' }, label: 'Needs you', icon: 'bell' },
   { route: { page: 'factories' }, label: 'Factories', icon: 'layers', key: 'mod+1' },
   // Work is listed second in the sidebar but takes the new key, so the keys people already know do not move.
   { route: { page: 'work' }, label: 'Work', icon: 'inbox', key: 'mod+6' },
@@ -46,29 +49,26 @@ export function useStaticCommands(): PaletteItem[] {
   return useMemo<PaletteItem[]>(
     () => [
       { id: 'new-factory', title: 'New factory', group: 'Actions', icon: 'plus', shortcut: 'mod+n', keywords: 'create blank', run: () => setNewFactoryOpen(true) },
-      { id: 'run-factory', title: 'Run factory…', group: 'Actions', icon: 'play', keywords: 'start execute', run: () => openPalette('run-factory') },
-      { id: 'import-file', title: 'Import factory from file…', group: 'Actions', icon: 'upload', keywords: 'open json', run: () => void actions.fromFile() },
-      { id: 'import-text', title: 'Import factory from pasted JSON…', group: 'Actions', icon: 'braces', keywords: 'paste', run: actions.fromText },
-      { id: 'open-settings', title: 'Open settings', group: 'Actions', icon: 'sliders', shortcut: 'mod+,', keywords: 'preferences providers api key budget', run: () => navigate({ page: 'settings' }) },
-      { id: 'open-models', title: 'Open model strategy settings', group: 'Actions', icon: 'sliders', keywords: 'models provider per step kind plan review recommended best fit codex gemini ollama claude', run: () => navigate({ page: 'settings', section: 'models' }) },
-      { id: 'open-integrations', title: 'Open integration settings', group: 'Actions', icon: 'inbox', keywords: 'integrations github notion linear slack token connect', run: () => navigate({ page: 'settings', section: 'integrations' }) },
-      { id: 'open-providers', title: 'Open providers (API keys)', group: 'Actions', icon: 'sliders', keywords: 'provider api key token add claude openai ollama codex gemini cli test connection price', run: () => navigate({ page: 'settings', section: 'providers' }) },
-      { id: 'open-general', title: 'Open general settings (scale, history, memory)', group: 'Actions', icon: 'sliders', keywords: 'scale zoom history memory schedules', run: () => navigate({ page: 'settings', section: 'general' }) },
-      { id: 'open-context', title: 'Open context settings (ignored files)', group: 'Actions', icon: 'sliders', keywords: 'ignore env credentials files size project default', run: () => navigate({ page: 'settings', section: 'context' }) },
-      { id: 'open-skills', title: 'Open skills settings', group: 'Actions', icon: 'sliders', keywords: 'skills import market github instructions', run: () => navigate({ page: 'settings', section: 'skills' }) },
-      { id: 'open-about', title: 'Open About (data folder, secret storage)', group: 'Actions', icon: 'sliders', keywords: 'version data folder keychain storage secrets', run: () => navigate({ page: 'settings', section: 'about' }) },
-      { id: 'import-project', title: 'Import factory from project folder…', group: 'Actions', icon: 'folder', keywords: '.factory flows committed repository', run: actions.fromProject },
-      { id: 'open-setup', title: 'Open setup checklist', group: 'Actions', icon: 'clipboard', keywords: 'doctor check providers git keychain first run', run: () => navigate({ page: 'settings', section: 'setup' }) },
+      { id: 'run-factory', title: 'Run a factory…', group: 'Actions', icon: 'play', keywords: 'start execute', run: () => openPalette('run-factory') },
+      { id: 'import-file', title: 'Import a factory from a file…', group: 'Actions', icon: 'upload', keywords: 'open json', run: () => void actions.fromFile() },
+      { id: 'import-text', title: 'Import a factory from pasted JSON…', group: 'Actions', icon: 'braces', keywords: 'paste', run: actions.fromText },
+      { id: 'open-settings', title: 'Settings', group: 'Actions', icon: 'sliders', shortcut: 'mod+,', keywords: 'preferences', run: () => navigate({ page: 'settings' }) },
+      { id: 'open-providers', title: 'Settings: Providers', group: 'Actions', icon: 'sliders', keywords: 'provider api key token add claude openai ollama codex gemini cli test connection price limit daily', run: () => navigate({ page: 'settings', section: 'providers' }) },
+      { id: 'open-models', title: 'Settings: Models', group: 'Actions', icon: 'sliders', keywords: 'model strategy preset level plan review recommended best fit', run: () => navigate({ page: 'settings', section: 'models' }) },
+      { id: 'open-integrations', title: 'Settings: Integrations', group: 'Actions', icon: 'sliders', keywords: 'github notion linear slack obsidian typesafe sonarqube quality token connect', run: () => navigate({ page: 'settings', section: 'integrations' }) },
+      { id: 'open-skills', title: 'Settings: Skills', group: 'Actions', icon: 'sliders', keywords: 'import market github instructions scan', run: () => navigate({ page: 'settings', section: 'skills' }) },
+      { id: 'open-runs', title: 'Settings: Runs', group: 'Actions', icon: 'sliders', keywords: 'autonomy pause schedule defaults new factories ignore env credentials files size memory', run: () => navigate({ page: 'settings', section: 'runs' }) },
+      { id: 'open-general', title: 'Settings: General', group: 'Actions', icon: 'sliders', keywords: 'setup checklist doctor scale size zoom history updates version data folder keychain secrets editors acp for each', run: () => navigate({ page: 'settings', section: 'general' }) },
+      { id: 'import-project', title: 'Import a factory from a project folder…', group: 'Actions', icon: 'folder', keywords: '.factory flows committed repository', run: actions.fromProject },
       { id: 'open-sibling', title: 'Open Forgeloop Autopilot', group: 'Actions', icon: 'loop', shortcut: 'mod+shift+o', keywords: 'switch other app autonomous edition', run: () => void useSibling.getState().press() },
-      { id: 'toggle-sidebar', title: 'Toggle sidebar', group: 'Actions', icon: 'sidebar', shortcut: 'mod+b', run: toggleSidebar },
-      { id: 'shortcuts', title: 'Show keyboard shortcuts', group: 'Actions', icon: 'help', shortcut: '?', keywords: 'help cheat sheet', run: () => setShortcutsOpen(true) },
-      { id: 'go-decisions', title: 'Go to Needs you', group: 'Go to', icon: 'inbox', shortcut: 'g d', keywords: 'waiting approvals decisions answer inbox', run: () => navigate({ page: 'work', tab: 'decisions' }) },
+      { id: 'toggle-sidebar', title: 'Show or hide the sidebar', group: 'Actions', icon: 'sidebar', shortcut: 'mod+b', run: toggleSidebar },
+      { id: 'shortcuts', title: 'Keyboard shortcuts', group: 'Actions', icon: 'help', shortcut: '?', keywords: 'help cheat sheet', run: () => setShortcutsOpen(true) },
       ...PAGE_SHORTCUTS.map<PaletteItem>((p) => ({
         id: `go-${p.route.page}`,
-        title: `Go to ${p.label}`,
+        title: p.label,
         group: 'Go to',
         icon: p.icon,
-        shortcut: p.key,
+        ...(p.route.page === 'needs-you' ? { shortcut: 'g d', keywords: 'waiting approvals decisions answer follow-ups' } : { shortcut: p.key }),
         run: () => navigate(p.route)
       }))
     ],
@@ -90,7 +90,7 @@ export function scoreMatch(query: string, text: string): number {
   return score
 }
 
-const FACTORY_TAB_LABEL: Record<FactoryTab, string> = { task: 'Task and runs', steps: 'Steps', model: 'Model strategy', skills: 'Skills', safety: 'Safety settings', schedule: 'Schedule' }
+const FACTORY_TAB_LABEL: Record<FactoryTab, string> = { task: 'Task', steps: 'Steps', model: 'Models', skills: 'Skills', settings: 'Settings' }
 
 /**
  * Commands that only make sense where you are: the open factory's tabs, its history, and what is waiting for you.
@@ -102,7 +102,7 @@ export function useContextCommands(): PaletteItem[] {
   return useMemo<PaletteItem[]>(() => {
     const items: PaletteItem[] = []
     if (awaiting > 0) {
-      items.push({ id: 'here-decisions', title: `Answer what is waiting (${awaiting})`, group: 'Here', icon: 'inbox', shortcut: 'g d', keywords: 'approve approval decision needs you', run: () => navigate({ page: 'work', tab: 'decisions' }) })
+      items.push({ id: 'here-decisions', title: `Answer what is waiting (${awaiting})`, group: 'Here', icon: 'inbox', shortcut: 'g d', keywords: 'approve approval decision needs you', run: () => navigate({ page: 'needs-you' }) })
     }
     if (route.page === 'factory') {
       const id = route.id
@@ -110,7 +110,10 @@ export function useContextCommands(): PaletteItem[] {
         if (tab === route.tab) continue
         items.push({ id: `here-tab-${tab}`, title: `This factory: ${FACTORY_TAB_LABEL[tab]}`, group: 'Here', icon: 'layers', keywords: 'tab open factory', run: () => navigate({ page: 'factory', id, tab }) })
       }
-      items.push({ id: 'here-history', title: 'This factory: past runs', group: 'Here', icon: 'history', keywords: 'history runs', run: () => navigate({ page: 'history' }) })
+      items.push({ id: 'here-history', title: 'This factory: past runs', group: 'Here', icon: 'history', keywords: 'history runs', run: () => {
+        useTree.getState().setHistoryScope({ factoryId: id })
+        navigate({ page: 'history' })
+      } })
     }
     if (route.page === 'history' && route.runId) {
       const runId = route.runId

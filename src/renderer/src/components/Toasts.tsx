@@ -27,5 +27,5 @@ const store: ToastStore = {
 }
 
 export function Toasts() {
-  return <Toaster store={store} position="bottom-right" visibleToasts={3} className="toasts" />
+  return <Toaster store={store} position="bottom-center" visibleToasts={3} className="toasts" />
 }

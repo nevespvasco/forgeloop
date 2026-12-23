@@ -1,0 +1,19 @@
+/* One question fills the pane; the ones looked at before stay mounted behind it. */
+.needs-pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.needs-pane[hidden] {
+  display: none;
+}
+.needs-pane h2 {
+  font-size: inherit;
+  font-weight: inherit;
+}
+.needs-pane__where {
+  font-size: var(--text-sm);
+  font-weight: 400;
+  color: var(--text-muted);
+}

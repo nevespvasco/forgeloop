@@ -124,8 +124,8 @@ function detailOf(node: TimelineNode, def: Step | undefined): string | undefined
   if (step.status === 'skipped') return step.skipReason
   if (step.kind === 'loop') {
     const iteration = node.iterations.at(-1)?.iteration
-    if (iteration === undefined) return def?.maxIterations ? `Up to ${def.maxIterations} iterations` : undefined
-    return def?.maxIterations ? `Iteration ${iteration} of ${def.maxIterations}` : `Iteration ${iteration}`
+    if (iteration === undefined) return def?.maxIterations ? `Up to ${def.maxIterations} rounds` : undefined
+    return def?.maxIterations ? `Round ${iteration} of ${def.maxIterations}` : `Round ${iteration}`
   }
   if (step.kind === 'for-each') {
     const c = step.forEach

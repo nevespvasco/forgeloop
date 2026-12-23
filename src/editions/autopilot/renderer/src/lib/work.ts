@@ -3,7 +3,6 @@ import { FAILURE_KIND_LABEL, type FailurePattern } from '@shared/failures-helper
 import { describeResumePoint, resumePoint } from '@shared/resume-helpers'
 import type { EvaluationView, WorkBoard } from '@autopilot/shared/api'
 import type { TaskPhase, TaskRow } from '@autopilot/shared/types'
-import type { AgentInboxColumn, AgentInboxItem, AgentInboxLogEntry, AgentInboxStatus } from 'aifactory-ui'
 
 /** Pure view logic of the Work screen: kept out of the components so it is tested without a DOM (ADR-0093). */
 
@@ -17,8 +16,8 @@ export const PHASE_LABEL: Record<TaskPhase, string> = {
   merged: 'Merged',
   promoted: 'In production',
   blocked: 'Blocked',
-  paused: 'Paused',
-  'waiting-prerequisite': 'Waiting for the base'
+  paused: 'Stopped',
+  'waiting-prerequisite': 'Waiting for a fix to the base'
 }
 
 export const PHASE_TONE: Record<TaskPhase, Tone> = {
@@ -69,10 +68,6 @@ export function sortTasks(tasks: readonly TaskRow[]): TaskRow[] {
   return [...tasks].sort((a, b) => ORDER[a.phase] - ORDER[b.phase] || b.updatedAt - a.updatedAt)
 }
 
-export function tasksByProject(board: Pick<WorkBoard, 'projects' | 'tasks'>): { id: string; name: string; tasks: TaskRow[] }[] {
-  return board.projects.map((p) => ({ id: p.id, name: p.name, tasks: sortTasks(board.tasks.filter((t) => t.projectId === p.id)) }))
-}
-
 /** The tasks of one project grouped by phase, in the Work screen's order: what the task page's switcher lists. */
 export function switcherGroups(tasks: readonly TaskRow[], projectId: string): { phase: TaskPhase; label: string; tasks: TaskRow[] }[] {
   const groups = new Map<TaskPhase, TaskRow[]>()
@@ -89,29 +84,104 @@ export function neighbourTask(tasks: readonly TaskRow[], current: Pick<TaskRow, 
   return list[(at + step + list.length) % list.length]
 }
 
-// ---- the Work screen as the kit's Agent Inbox ----
+// ---- the Work screen: every task in one of four groups ----
 
-/** Finished tasks kept on a board; the older ones stay in the history and the Usage screen. */
+export type WorkGroup = 'needs-you' | 'working' | 'waiting' | 'done'
+
+export const WORK_GROUPS: readonly { id: WorkGroup; label: string; hint: string }[] = [
+  { id: 'needs-you', label: 'Needs you', hint: 'These do not move without a person.' },
+  { id: 'working', label: 'Working', hint: '' },
+  { id: 'waiting', label: 'Waiting', hint: 'These go on by themselves.' },
+  { id: 'done', label: 'Done', hint: '' }
+]
+
+/** How risky the app's own rules call a change. */
+export const RISK_LABEL = { low: 'Low', medium: 'Medium', high: 'High' } as const
+
+/** Finished tasks listed on Work until all of them are asked for. */
 export const DONE_SHOWN = 6
 
-const INBOX_STATUS: Record<Exclude<TaskPhase, 'queued'>, AgentInboxStatus> = {
-  // The inbox only offers a decision (Resume) to a run that waits, and a blocked task does wait for a person.
-  blocked: 'waiting',
-  'waiting-review': 'waiting',
-  paused: 'waiting',
-  'waiting-prerequisite': 'waiting',
-  working: 'running',
-  'waiting-checks': 'running',
-  merged: 'done',
-  promoted: 'done'
+/** The sentences of the merge gate and the lifecycle that say the app itself is waiting for something, not for a person. */
+const WAITS_BY_ITSELF: readonly RegExp[] = [
+  /Checking the pull request before it merges\./g,
+  /Checks are still running\./g,
+  /GitHub has not yet worked out whether it merges cleanly\./g,
+  /It waits for [^()]+, which changes the same files \([^)]*\)\./g,
+  /^Could not bring .+ in: .*$/g
+]
+/** A pull request on top of another branch: the app moves it once that branch lands, so nothing about its target or approval is due before. */
+const STACKED = /^Waiting for \S+ to land on \S+: the pull request targets it until then\./
+const WHILE_STACKED: readonly RegExp[] = [/It targets "[^"]*", not the integration branch "[^"]*"\./g, /No person has approved the latest commit yet\./g, /Started again from \S+: the code this task changes is not on \S+ yet\./g]
+
+/** Whether every sentence of a review wait is one the app resolves by itself. Anything it does not know is a person's: doubt never hides a task. */
+export function waitsByItself(reason: string | undefined): boolean {
+  if (!reason) return false
+  const stacked = STACKED.test(reason)
+  let rest = reason.replace(STACKED, '')
+  for (const known of [...WAITS_BY_ITSELF, ...(stacked ? WHILE_STACKED : [])]) rest = rest.replace(known, '')
+  return rest.trim() === ''
 }
 
-/** Columns of the inbox, in this app's words: what needs a person, what runs, what is finished. */
-export const INBOX_COLUMNS: AgentInboxColumn[] = [
-  { id: 'needs-you', label: 'Needs you', statuses: ['failed', 'waiting'] },
-  { id: 'working', label: 'Working', statuses: ['running'] },
-  { id: 'done', label: 'Done', statuses: ['done'] }
-]
+type Grouped = Pick<TaskRow, 'phase' | 'reason' | 'needsPerson'>
+
+/** The group a task is in. The list, the counts in the top bar and the task page all ask here, so they never disagree. */
+export function groupOf(row: Grouped): WorkGroup {
+  if (row.phase === 'merged' || row.phase === 'promoted') return 'done'
+  if (row.phase === 'queued' || row.phase === 'waiting-prerequisite') return 'waiting'
+  if (row.phase === 'working' || row.phase === 'waiting-checks') return 'working'
+  if (row.phase === 'waiting-review' && !row.needsPerson?.length && waitsByItself(row.reason)) return 'waiting'
+  return 'needs-you'
+}
+
+export function countGroups(tasks: readonly Grouped[]): Record<WorkGroup, number> {
+  const counts: Record<WorkGroup, number> = { 'needs-you': 0, working: 0, waiting: 0, done: 0 }
+  for (const t of tasks) counts[groupOf(t)] += 1
+  return counts
+}
+
+/** The state of a task in the words a person needs: finer than its phase where one phase means two things. */
+export function statusOf(row: Grouped & Pick<TaskRow, 'fixFinished' | 'fixKind'>): { label: string; tone: Tone } {
+  if (row.phase === 'waiting-checks' && row.fixFinished === false) return { label: row.fixKind === 'review' ? 'Answering a review' : row.fixKind === 'merge' ? 'Checking after a merge' : 'Fixing checks', tone: PHASE_TONE.working }
+  if (row.phase === 'waiting-review' && row.needsPerson?.length) return { label: 'Yours to merge', tone: 'warning' }
+  if (row.phase === 'waiting-review' && groupOf(row) === 'waiting') return { label: 'Checking before merge', tone: 'info' }
+  return { label: PHASE_LABEL[row.phase], tone: PHASE_TONE[row.phase] }
+}
+
+/** The id a person knows the task by; the ids made from a page or a note are only noise. */
+export function shownId(taskId: string): string | undefined {
+  return /^(NOTION|OBS)-[0-9a-f-]{6,}$/i.test(taskId) ? undefined : taskId
+}
+
+/** A link that came from a tracker or a service: only https is ever followed. */
+export function httpsLink(url: string | undefined): string | undefined {
+  return url && /^https:\/\//i.test(url) ? url : undefined
+}
+
+/** When something that is worth a time happened. `updatedAt` is not used: it does not move with the task's state. */
+export function momentOf(row: Pick<TaskRow, 'phase' | 'blockedAt' | 'mergedAt'>, now: number = Date.now()): string | undefined {
+  if (row.phase === 'blocked' && row.blockedAt) return agoLabel(row.blockedAt, now)
+  if ((row.phase === 'merged' || row.phase === 'promoted') && row.mergedAt) return agoLabel(row.mergedAt, now)
+  return undefined
+}
+
+/** The tasks of the Work screen, one list per group. Finished ones are the latest few, with how many were left out. */
+export function workGroups(tasks: readonly TaskRow[], doneShown: number = DONE_SHOWN): { groups: Record<WorkGroup, TaskRow[]>; hidden: number } {
+  const groups: Record<WorkGroup, TaskRow[]> = { 'needs-you': [], working: [], waiting: [], done: [] }
+  for (const t of sortTasks(tasks)) groups[groupOf(t)].push(t)
+  const done = groups.done.sort((a, b) => (b.mergedAt ?? b.updatedAt) - (a.mergedAt ?? a.updatedAt))
+  groups.done = done.slice(0, doneShown)
+  return { groups, hidden: Math.max(0, done.length - doneShown) }
+}
+
+/** What the last look for tasks said, with the project's name where the note only has its id and the button by its own name. */
+export function evaluationNotes(evaluation: EvaluationView | undefined, projects: readonly { id: string; name: string }[], paused: boolean): string[] {
+  const named = (note: string): string => {
+    const project = projects.find((p) => note.startsWith(`${p.id}: `))
+    return (project ? `${project.name}: ${note.slice(project.id.length + 2)}` : note).replace('press Evaluate now', 'press Look for tasks now')
+  }
+  // The band at the top already says that autonomy is paused.
+  return (evaluation?.notes ?? []).filter((n) => !(paused && /^Autonomy is paused/i.test(n))).map(named)
+}
 
 export function agoLabel(at: number, now: number = Date.now()): string {
   const minutes = Math.max(0, Math.round((now - at) / 60_000))
@@ -120,40 +190,6 @@ export function agoLabel(at: number, now: number = Date.now()): string {
   const hours = Math.round(minutes / 60)
   if (hours < 48) return `${hours}h ago`
   return `${Math.round(hours / 24)}d ago`
-}
-
-/** What happened to a task, oldest first, from the facts the row holds (a log line is never model text). */
-function logOf(t: TaskRow, now: number): AgentInboxLogEntry[] {
-  const lines: { at: number; text: string }[] = []
-  if (t.pullRequest) lines.push({ at: t.updatedAt, text: `Pull request #${t.pullRequest.number} is open` })
-  if (t.fixAttempts) lines.push({ at: t.updatedAt, text: `${t.fixAttempts} ${t.fixAttempts === 1 ? 'attempt' : 'attempts'} to fix the checks` })
-  if (t.blockedAt) lines.push({ at: t.blockedAt, text: 'Blocked' })
-  if (t.mergedAt) lines.push({ at: t.mergedAt, text: 'Merged' })
-  return lines.sort((x, y) => x.at - y.at).map((l, i) => ({ id: `${t.taskId}-${i}`, text: l.text, time: agoLabel(l.at, now) }))
-}
-
-/** One task as a card of the kit's inbox. A task that can be resumed carries the decision: Resume, or open it. */
-export function inboxItem(t: TaskRow, now: number = Date.now()): AgentInboxItem | undefined {
-  if (t.phase === 'queued') return undefined
-  const status = INBOX_STATUS[t.phase]
-  const can = taskActions(t)
-  return {
-    id: t.taskId,
-    title: `${t.taskId} ${t.title}`,
-    description: t.reason ?? (t.pullRequest ? `${PHASE_LABEL[t.phase]}, pull request #${t.pullRequest.number}.` : `${PHASE_LABEL[t.phase]}.`),
-    status,
-    ...(status === 'waiting' || status === 'failed' ? { waitingSeconds: Math.max(0, Math.round((now - (t.blockedAt ?? t.updatedAt)) / 1000)) } : {}),
-    log: logOf(t, now),
-    ...(can.resume ? { approval: { approveLabel: 'Resume', rejectLabel: 'Open task' } } : {})
-  }
-}
-
-/** One project's tasks for the inbox: open ones first, the latest finished ones, how many older ones were left out, and what is queued. */
-export function inboxOf(tasks: readonly TaskRow[], now: number = Date.now()): { items: AgentInboxItem[]; hidden: number; queued: TaskRow[] } {
-  const open = sortTasks(tasks.filter((t) => t.phase !== 'queued' && INBOX_STATUS[t.phase] !== 'done'))
-  const finished = tasks.filter((t) => t.phase !== 'queued' && INBOX_STATUS[t.phase] === 'done').sort((a, b) => b.updatedAt - a.updatedAt)
-  const items = [...open, ...finished.slice(0, DONE_SHOWN)].map((t) => inboxItem(t, now)).filter((i): i is AgentInboxItem => i !== undefined)
-  return { items, hidden: Math.max(0, finished.length - DONE_SHOWN), queued: tasks.filter((t) => t.phase === 'queued') }
 }
 
 export function formatDuration(ms: number): string {
@@ -165,15 +201,12 @@ export function formatDuration(ms: number): string {
 }
 
 export function describeEvaluation(e: EvaluationView | undefined, now: number = Date.now()): string {
-  if (!e) return 'Not looked at yet.'
-  const window = e.remaining === null ? 'No allowance window is reported' : `${Math.round(e.remaining * 100)}% of the window is left`
-  const fit = e.of === 0 ? 'nothing ready' : `${e.fits} of ${e.of} ready tasks fit`
-  const reset = e.remaining !== null && e.resetAt && e.resetAt > now ? `, it resets in ${formatDuration(e.resetAt - now)}` : ''
-  return `${fit} · ${window}${reset}`
-}
-
-export function sizeLabel(size: TaskRow['size']): string {
-  return size ?? '–'
+  if (!e) return 'Not looked for tasks yet.'
+  const looked = `Looked for tasks ${agoLabel(e.at, now)}`
+  if (e.of === 0) return `${looked}: none are ready.`
+  const reset = e.remaining !== null && e.resetAt && e.resetAt > now ? `, resets in ${formatDuration(e.resetAt - now)}` : ''
+  const room = e.remaining === null ? 'your provider reports no allowance limit' : `${Math.round((1 - e.remaining) * 100)}% of your allowance is used${reset}`
+  return `${looked}: ${e.fits} of ${e.of} ready ${e.of === 1 ? 'task fits' : 'tasks fit'}, ${room}.`
 }
 
 // ---- the orchestration of one task: its whole life as the kit's orchestration canvas draws it ----
@@ -240,6 +273,8 @@ export interface PlannedStep {
   title: string
   kind: string
   steps?: readonly PlannedStep[]
+  /** The category this step judges (ADR-0085). */
+  verifies?: string
 }
 
 const STEP_STATUS: Record<StepRun['status'], OrchestrationStatus> = {
@@ -256,12 +291,34 @@ const STEP_STATUS: Record<StepRun['status'], OrchestrationStatus> = {
 export const ORCH_CARD = { w: 178, h: 81 } as const
 export const ORCH_WIDTH = 1160
 const COLUMN_GAP = 54
-const ROOT_Y = 70
-const COLUMN_Y = ROOT_Y + ORCH_CARD.h + 64
+const ROOT_Y = 40
+const COLUMN_Y = ROOT_Y + ORCH_CARD.h + 52
 const HELPER_STEP = ORCH_CARD.h + 26
 const HELPER_INDENT = 34
 /** Cards under one column; the rest are summed up in the last one so the canvas never runs off. */
 export const MAX_HELPERS = 5
+
+/** The smallest a card is drawn, as a share of its own size: under this its text cannot be read. */
+const MIN_CARD_SCALE = 0.8
+
+/**
+ * How the drawing opens in a frame of `width` pixels. The kit shrinks it to the width by itself, and 70 is then "all of it". Where that would
+ * make the cards too small, it opens larger and centred on the stage that matters: what needs a person, what failed, what runs.
+ */
+export function diagramView(nodes: readonly Pick<OrchestrationNode, 'x' | 'y' | 'parent' | 'status'>[], width: number): { zoom: number; pan: { x: number; y: number }; height: number } {
+  const fit = Math.min(1, width / ORCH_WIDTH)
+  const s = Math.max(1, MIN_CARD_SCALE / fit)
+  // Tall enough for the lowest card, so none is ever cut off, with room under it for the kit's own controls.
+  const height = Math.round(Math.max(0, ...nodes.map((n) => n.y + ORCH_CARD.h)) * fit * s) + 72
+  if (s === 1) return { zoom: 70, pan: { x: 0, y: 0 }, height }
+  const stages = nodes.filter((n) => n.parent === 'task')
+  const focus = (['needs', 'failed', 'running'] as const).map((status) => stages.find((n) => n.status === status)).find(Boolean) ?? stages[0]
+  // The drawing is scaled about the middle of its top edge; the pan is in its own pixels and never leaves an empty side.
+  const half = ORCH_WIDTH / 2
+  const reach = half * (s - 1)
+  const pan = focus ? -(focus.x + ORCH_CARD.w / 2 - half) * s : 0
+  return { zoom: Math.round(70 * s), pan: { x: Math.round(Math.max(-reach, Math.min(reach, pan))), y: 0 }, height }
+}
 
 /** The steps every task has, before its run exists: the template's spine. */
 const DEFAULT_SPINE: PlannedStep[] = [
@@ -282,6 +339,9 @@ function rootStatus(phase: TaskPhase): OrchestrationStatus {
   return 'queued'
 }
 
+/** A check that found something ends like any other step, because the next round reads what it said. Its exit code is what tells it did not pass. */
+const commandFailed = (s: StepRun | undefined): boolean => s?.status === 'succeeded' && s.kind === 'command' && s.exitCode !== undefined && s.exitCode !== 0
+
 function childKind(kind: string, id: string): OrchestrationKind {
   if (kind === 'command') return 'check'
   if (kind === 'review') return 'review'
@@ -299,10 +359,20 @@ function secondsLabel(s: number): string {
   return s >= 60 ? `${Math.floor(s / 60)}m ${Math.floor(s % 60)}s` : `${Math.max(0, Math.round(s))}s`
 }
 
+export interface RoundVerdicts {
+  path: string
+  round: number
+  results: readonly { category: string; verdict: 'pass' | 'fail'; unjudged?: boolean; findings: readonly string[] }[]
+}
+
 export interface OrchestrationInput {
   run?: Pick<Run, 'id' | 'stepRuns' | 'startedAt'> & Partial<Pick<Run, 'status' | 'finishedAt'>> & { factory?: { steps?: readonly PlannedStep[] } }
-  task: Pick<TaskRow, 'taskId' | 'title' | 'phase' | 'fixAttempts' | 'pullRequest' | 'agentState' | 'reason' | 'reviewersRequested'>
+  task: Pick<TaskRow, 'taskId' | 'title' | 'phase' | 'fixAttempts' | 'pullRequest' | 'agentState' | 'reason' | 'reviewersRequested'> & Pick<TaskRow, 'baseBranch' | 'needsPerson'>
+  /** What each round of the checks concluded. A reviewer that found something still ends its step well; only this says it did not pass. */
+  rounds?: readonly RoundVerdicts[]
   integrationBranch?: string
+  /** A solo project (ADR-0112): nobody approves, so no card may say that somebody does. */
+  mergeWithoutApproval?: boolean
   source?: string
 }
 
@@ -388,17 +458,26 @@ export function orchestrationOf(
     const round = latestRound(verify.id)
     // Reviewers that run as a group are drawn one by one, like the other checks.
     const checks = (verify.steps ?? []).flatMap((c) => (c.kind === 'parallel' ? (c.steps ?? []).map((g) => ({ ...g, at: `${c.id}/${g.id}` })) : [{ ...c, at: c.id }]))
+    const verdicts = (input.rounds ?? []).filter((r) => r.path === verify.id && r.round === Math.max(1, round)).at(-1)?.results ?? []
+    // When a command of the same category failed, the category's verdict is already told by that card.
+    const toldByCommand = new Set(checks.filter((c) => c.verifies && commandFailed(byPath.get(`${verify.id}#${Math.max(1, round)}/${c.at}`))).map((c) => c.verifies))
+    const verdictOf = (c: PlannedStep, s: StepRun | undefined): { status: 'failed'; task: string } | undefined => {
+      if (commandFailed(s)) return { status: 'failed', task: 'Did not pass' }
+      if (s?.status !== 'succeeded' || c.kind === 'command' || !c.verifies || toldByCommand.has(c.verifies)) return undefined
+      const verdict = verdicts.find((v) => v.category === c.verifies && v.verdict === 'fail')
+      return verdict ? { status: 'failed', task: verdict.unjudged ? 'Gave no clear answer' : line(verdict.findings[0]) || 'Did not pass' } : undefined
+    }
     const children = checks.map((c) => {
       const path = `${verify.id}#${Math.max(1, round)}/${c.at}`
       const s = byPath.get(path)
-      return { id: path, tag: c.kind === 'review' ? 'REVIEW' : c.kind === 'refine' ? 'FIX' : 'CHECK', name: c.title, kind: childKind(c.kind, c.id), ...ofStep(c, s) }
+      return { id: path, tag: c.kind === 'review' ? 'REVIEW' : c.kind === 'refine' ? 'FIX' : 'CHECK', name: c.title, kind: childKind(c.kind, c.id), ...ofStep(c, s), ...verdictOf(c, s) }
     })
     const loopRun = byPath.get(verify.id)
     const own = ofStep(verify, loopRun)
     const anyRunning = children.some((c) => c.status === 'running')
     const anyFailed = children.some((c) => c.status === 'failed')
-    const status: OrchestrationStatus = loopRun ? own.status : anyRunning ? 'running' : anyFailed ? 'failed' : children.length > 0 && children.every((c) => c.status === 'done') ? 'done' : round > 0 ? 'running' : 'queued'
-    stages.push(stage(verify.id, 'VERIFY', round > 0 ? `${verify.title} · round ${round}` : verify.title, 'verify', { ...own, status, task: own.task === 'Not started yet' && round > 0 ? `${children.filter((c) => c.status === 'done').length} of ${children.length} passed` : own.task }, children))
+    const status: OrchestrationStatus = loopRun ? own.status : anyRunning ? 'running' : anyFailed ? 'failed' : children.length > 0 && children.every((c) => c.status === 'done') ? (input.run?.status === 'failed' && !task.pullRequest ? 'failed' : 'done') : round > 0 ? 'running' : 'queued'
+    stages.push(stage(verify.id, 'VERIFY', round > 0 ? `${verify.title} · round ${round}` : verify.title, 'verify', { ...own, status, task: own.task !== 'Not started yet' || round === 0 ? own.task : status === 'failed' && !anyFailed ? `Round ${round} did not pass` : `${children.filter((c) => c.status === 'done').length} of ${children.length} passed` }, children))
   }
   // 4. Pull request: opening it, following its checks, and the fixes for failing ones.
   const pr = spine.find((s) => s.kind === 'pull-request')
@@ -409,23 +488,25 @@ export function orchestrationOf(
   stages.push(
     stage(pr?.id ?? 'pr', 'PULL REQUEST', pr?.title ?? 'Open the pull request', 'pull-request', {
       ...(pr ? ofStep(pr, prRun) : { status: 'queued' as const, task: '', model: '' }),
-      ...(opened ? { status: 'done' as const, task: `#${task.pullRequest?.number} into ${input.integrationBranch ?? 'the integration branch'}` } : {}),
+      ...(opened ? { status: checksStatus === 'failed' ? ('failed' as const) : ('done' as const), task: `#${task.pullRequest?.number} into ${task.baseBranch ?? input.integrationBranch ?? 'the integration branch'}` } : {}),
       model: 'GitHub'
     }, [
-      { id: 'ci', tag: 'CI', name: 'Follow the checks', kind: 'ci', status: checksStatus, task: !opened ? 'After the pull request opens' : task.phase === 'blocked' && checksStatus === 'failed' ? line(task.reason) : checksStatus === 'done' ? 'Green' : 'Waiting for the checks', model: 'GitHub' },
-      ...(fixes > 0 ? [{ id: 'fixes', tag: 'FIX', name: `Fix the failing checks · ${fixes} ${fixes === 1 ? 'attempt' : 'attempts'}`, kind: 'fix' as const, status: (task.phase === 'waiting-checks' ? 'running' : checksStatus === 'failed' ? 'failed' : 'done') as OrchestrationStatus, task: 'A fix run in the same worktree, then a push', model: '' }] : [])
+      { id: 'ci', tag: 'CI', name: 'Follow the checks', kind: 'ci', status: checksStatus, task: !opened ? 'After the pull request opens' : task.phase === 'blocked' && checksStatus === 'failed' ? line(task.reason) : checksStatus === 'done' ? 'Checks passed' : 'Waiting for the checks', model: 'GitHub' },
+      ...(fixes > 0 ? [{ id: 'fixes', tag: 'FIX', name: `Fix the failing checks · ${fixes} ${fixes === 1 ? 'attempt' : 'attempts'}`, kind: 'fix' as const, status: (task.phase === 'waiting-checks' ? 'running' : checksStatus === 'failed' ? 'failed' : 'done') as OrchestrationStatus, task: 'Fixes what failed and pushes again', model: '' }] : [])
     ])
   )
   // 5. Merge: the human approval, the merge into the integration branch, and writing back to the source.
   const merged = task.phase === 'merged' || task.phase === 'promoted'
+  const solo = input.mergeWithoutApproval === true && !task.needsPerson?.length
+  const mergeStatus: OrchestrationStatus = merged ? 'done' : task.phase !== 'waiting-review' ? 'queued' : groupOf(task) === 'waiting' ? 'running' : 'needs'
   stages.push(
     stage('merge', 'MERGE', `Merge into ${input.integrationBranch ?? 'the integration branch'}`, 'merge', {
-      status: merged ? 'done' : task.phase === 'waiting-review' ? 'needs' : 'queued',
-      task: merged ? 'Merged' : 'Only with a human approval on the latest commit',
+      status: mergeStatus,
+      task: merged ? 'Merged' : task.needsPerson?.length ? 'You merge it on GitHub: an approval is not enough' : solo ? 'By itself, when every condition holds' : 'Only with a human approval on the latest commit',
       model: 'GitHub'
     }, [
-      { id: 'approval', tag: 'APPROVAL', name: 'A person approves', kind: 'approval', status: merged ? 'done' : task.phase === 'waiting-review' ? 'needs' : 'queued', task: task.phase === 'waiting-review' ? line(task.reason) || 'Waiting for an approval' : task.reviewersRequested ? 'Reviewers asked' : 'Reviewers are asked when the checks pass', model: '' },
-      { id: 'writeback', tag: 'TRACKER', name: 'Write back to the task', kind: 'tracker', status: merged ? 'done' : 'queued', task: task.agentState ? `State: ${task.agentState}` : 'State, follow-ups, worktree removed', model: input.source ?? '' }
+      ...(solo || task.needsPerson?.length ? [] : [{ id: 'approval', tag: 'APPROVAL', name: 'A person approves', kind: 'approval' as const, status: mergeStatus, task: task.phase === 'waiting-review' ? line(task.reason) || 'Waiting for an approval' : task.reviewersRequested ? 'Reviewers asked' : 'Reviewers are asked when the checks pass', model: '' }]),
+      { id: 'writeback', tag: 'TRACKER', name: 'Update the task', kind: 'tracker', status: merged ? 'done' : 'queued', task: task.agentState ? `State: ${task.agentState}` : 'State, follow-ups, worktree removed', model: input.source ?? '' }
     ])
   )
 
@@ -436,7 +517,7 @@ export function orchestrationOf(
   const root: OrchestrationNode = {
     id: 'task',
     tag: 'TASK',
-    name: `${task.taskId} ${task.title}`.slice(0, 60),
+    name: [shownId(task.taskId), task.title].filter(Boolean).join(' ').slice(0, 60),
     kind: 'task',
     status: rootStatus(task.phase),
     task: line(task.reason) || (task.agentState ? `In "${task.agentState}"` : 'Taken from the tracker'),
@@ -562,8 +643,78 @@ function eventsOf(run: NonNullable<OrchestrationInput['run']>, owner: (path: str
   return out.slice(-MAX_EVENTS)
 }
 
-/** One repeated failure in words: what happened, where, and how many runs it hit (ADR-0124). The message is the engine's own, already scrubbed and capped. */
+/** One repeated failure in words: what happened and where (ADR-0124); the count is shown beside it. The message is the engine's own, already scrubbed and capped. */
 export function describeFailurePattern(pattern: FailurePattern): { title: string; detail: string } {
   const where = pattern.stepTitle ? ` at "${pattern.stepTitle.slice(0, 80)}"` : ''
-  return { title: `${FAILURE_KIND_LABEL[pattern.kind]}${where}`, detail: `${pattern.runs.length} runs · ${pattern.message.slice(0, 200)}` }
+  return { title: `${FAILURE_KIND_LABEL[pattern.kind]}${where}`, detail: pattern.message.slice(0, 200) }
+}
+
+// ---- the task page's own words ----
+
+/** One step of the readable list: a stage of the task, open to what it is made of while it runs, waits for a person or failed. */
+export interface StageLine {
+  id: string
+  title: string
+  status: OrchestrationStatus
+  /** Why it stands where it does; nothing for a stage that is done or has not started. */
+  note?: string
+  facts: string[]
+  children: StageLine[]
+}
+
+/** `reason` is what the top of the page says already: a stage does not say it again (and the drawing's copy of it is cut short). */
+export function stagesOf(nodes: readonly OrchestrationNode[], reason?: string): StageLine[] {
+  const said = (note: string): boolean => Boolean(reason) && note.length > 0 && Boolean(reason?.startsWith(note.replace(/…$/, '').slice(0, 40)))
+  const line = (n: OrchestrationNode): StageLine => {
+    const open = n.status === 'running' || n.status === 'failed' || n.status === 'needs'
+    return {
+      id: n.id,
+      title: n.name,
+      status: n.status,
+      ...(open && n.task && !said(n.task) ? { note: n.task } : {}),
+      facts: [n.time, n.liveSeconds !== undefined ? formatDuration(n.liveSeconds * 1000) : undefined, n.cost].filter((f): f is string => Boolean(f)),
+      children: open ? nodes.filter((c) => c.parent === n.id).map(line) : []
+    }
+  }
+  return nodes.filter((n) => n.parent === 'task').map(line)
+}
+
+/** What is going on, when the task has no reason of its own to show. */
+export function nowText(row: Pick<TaskRow, 'phase' | 'reason' | 'needsPerson' | 'baseBranch'>, stages: readonly StageLine[], integrationBranch: string): string {
+  if (row.reason) return row.reason
+  const running = stages.flatMap((s) => (s.children.some((c) => c.status === 'running') ? s.children : [s])).find((s) => s.status === 'running')
+  switch (row.phase) {
+    case 'working':
+      return running ? `Now: ${running.title}.` : 'Work is under way.'
+    case 'waiting-checks':
+      return 'The checks of the pull request are running on GitHub. There is nothing for you to do.'
+    case 'waiting-review':
+      return 'The pull request waits for a review.'
+    case 'queued':
+      return 'It starts by itself when there is room for it.'
+    case 'merged':
+      return `Merged into ${row.baseBranch ?? integrationBranch}.`
+    case 'promoted':
+      return 'The change reached production.'
+    case 'waiting-prerequisite':
+      return 'A check fails on the integration branch itself. Another task puts that right first; this one then starts again.'
+    default:
+      return 'It does not go on until you resume it.'
+  }
+}
+
+/**
+ * Whether a message can reach the task (ADR-0129): a running one reads it, and a stopped one keeps it for the run that goes on, starts again
+ * or fixes its pull request. What cannot take it is refused with the reason; only a pull request without its worktree always refuses.
+ */
+export function takesMessage(row: Pick<TaskRow, 'phase' | 'pullRequest' | 'worktreeRemoved'>): boolean {
+  if (row.phase === 'working') return true
+  return (row.phase === 'paused' || row.phase === 'blocked') && !(row.pullRequest && row.worktreeRemoved)
+}
+
+/** The button that lets a stopped task go on, and in a line what happens then. The long name of a step stays out of the button. */
+export function resumeWords(label: string, maxFixes?: number): { label: string; hint: string } {
+  if (label === 'Check again') return { label, hint: `Looks at the pull request and its checks again. If they still fail, it may try up to ${maxFixes ?? 'as many'} more ${maxFixes === 1 ? 'fix' : 'fixes'}${maxFixes === undefined ? ' as the project allows' : ''}.` }
+  if (label.startsWith('Start again')) return { label, hint: 'It starts again from the beginning.' }
+  return { label: 'Resume', hint: `Resuming goes on ${label.replace(/^Continue /, '')}.` }
 }

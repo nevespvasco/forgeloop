@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { Artifact, Run, StepRun } from '@shared/domain'
 import { api } from '@/api'
 import { Badge } from '@/components/Badge'
@@ -26,12 +26,6 @@ interface Group {
 }
 
 type Applied = Record<string, 'created' | 'updated' | 'superseded'>
-
-/** What the run header needs to say about proposed files: how many files, and how many still wait to be applied. */
-export interface ArtifactsSummary {
-  files: number
-  pending: number
-}
 
 const keyOf = (a: Artifact): string => `${a.path}\u0000${a.file}`
 
@@ -140,7 +134,7 @@ interface CommitState {
 }
 
 /** After applying files: commit exactly those files from the run. */
-function CommitPanel({ run, files, committed, onCommitted }: { run: Run; files: string[]; committed: CommitState | undefined; onCommitted(state: CommitState): void }) {
+function CommitPanel({ primary, run, files, committed, onCommitted }: { primary: boolean; run: Run; files: string[]; committed: CommitState | undefined; onCommitted(state: CommitState): void }) {
   const projectPath = run.factory.context.projectPath
   const [message, setMessage] = useState(() => defaultCommitMessage(run.input))
   const [busy, setBusy] = useState(false)
@@ -171,18 +165,13 @@ function CommitPanel({ run, files, committed, onCommitted }: { run: Run; files: 
 
   return (
     <section className="commit" aria-labelledby="commit-heading">
-      <div className="commit__head">
-        <Icon name="branch" size={16} />
-        <h4 id="commit-heading" className="commit__title">Commit applied files</h4>
-        <Badge>{files.length}</Badge>
-      </div>
+      <h4 id="commit-heading" className="commit__title">Commit the applied files ({files.length})</h4>
       <ul className="commit__files" aria-label="Files to commit">
         {files.map((file) => <li key={file}><code>{file}</code></li>)}
       </ul>
       <label className="field__label" htmlFor="commit-message">Commit message</label>
       <TextArea
         id="commit-message"
-        
         rows={2}
         value={message}
         spellCheck
@@ -200,9 +189,9 @@ function CommitPanel({ run, files, committed, onCommitted }: { run: Run; files: 
 </Callout>
       ) : null}
       <div className="commit__actions">
-        <span className="faint">Stages only these files; nothing else in the working tree is touched.</span>
+        <span className="faint">Only these files are committed. Nothing else in the folder is touched.</span>
         <span className="spacer" />
-        <Button variant="primary" icon="check" loading={busy} disabled={!projectPath || message.trim() === ''} onClick={() => void commit()}>
+        <Button variant={primary ? 'primary' : 'secondary'} icon="check" loading={busy} disabled={!projectPath || message.trim() === ''} onClick={() => void commit()}>
           Commit
         </Button>
       </div>
@@ -210,26 +199,45 @@ function CommitPanel({ run, files, committed, onCommitted }: { run: Run; files: 
   )
 }
 
-export function ArtifactsPanel({ run, onSummary }: { run: Run; onSummary?(summary: ArtifactsSummary): void }) {
+interface PanelProps {
+  run: Run
+  /** The run is still going. */
+  active: boolean
+  /** Something above matters more (a question, a failure, an opened pull request): the files are one line that opens. */
+  folded: boolean
+  /** Applying is what the page is for now. */
+  primary: boolean
+}
+
+/** The files this run proposes: look, apply to the project, commit. Each file once, at its latest version. */
+export function ArtifactsPanel({ run, active, folded, primary }: PanelProps) {
   const { groups, failed: artifactsError, retry: retryArtifacts } = useArtifacts(run)
   const [eventsError, setEventsError] = useState<string>()
+  const [neverApplied, setNeverApplied] = useState(false)
   const [eventsAttempt, setEventsAttempt] = useState(0)
   const [applied, setApplied] = useState<Applied>({})
   const [previewing, setPreviewing] = useState<ReadonlySet<string>>(new Set())
-  // The file being written right now, so its own row shows the wait during Apply all.
+  const [older, setOlder] = useState<ReadonlySet<string>>(new Set())
+  const [opened, setOpened] = useState<boolean>()
+  // The file being written right now, so its own row shows the wait while several are applied.
   const [applying, setApplying] = useState<string>()
   const [busy, setBusy] = useState(false)
   const [uncommitted, setUncommitted] = useState<string[]>([])
   const [committed, setCommitted] = useState<CommitState>()
   const projectPath = run.factory.context.projectPath
 
-  // Files applied in an earlier visit (and not committed since) come from the audit trail.
+  // Files applied in an earlier visit (and not committed since) come from the run's log.
   useEffect(() => {
     let cancelled = false
     setEventsError(undefined)
     api.runs
       .events(run.id)
-      .then((events) => !cancelled && setUncommitted((current) => [...new Set([...pendingCommitFiles(events), ...current])]))
+      .then((events) => {
+        if (cancelled) return
+        setUncommitted((current) => [...new Set([...pendingCommitFiles(events), ...current])])
+        // Applied and committed before counts as a change too.
+        setNeverApplied(!events.some((e) => e.type === 'artifact.applied'))
+      })
       .catch((error: unknown) => !cancelled && setEventsError(errorMessage(error)))
     return () => {
       cancelled = true
@@ -237,28 +245,25 @@ export function ArtifactsPanel({ run, onSummary }: { run: Run; onSummary?(summar
   }, [run.id, eventsAttempt])
 
   const all = groups.flatMap((g) => g.artifacts)
+  const latest = latestPerFile(all)
   // A file whose block never closed is shown but cannot be applied: it is probably cut short (ADR-0114).
-  const pending = all.filter((a) => !applied[keyOf(a)] && !a.incomplete)
-  // One version per file: a loop that proposes the same file every pass is one file to apply, not three.
-  const pendingLatest = latestPerFile(pending)
-  const filesCount = latestPerFile(all).length
-  const pendingCount = pendingLatest.length
-  useEffect(() => {
-    onSummary?.({ files: filesCount, pending: pendingCount })
-  }, [filesCount, pendingCount, onSummary])
+  // The newest version that can be applied counts, so a cut-short last round does not hide a whole one before it.
+  const pending = latestPerFile(all.filter((a) => !a.incomplete)).filter((a) => !applied[keyOf(a)])
+  const commit = <CommitPanel primary={pending.length === 0} run={run} files={uncommitted} committed={committed} onCommitted={(c) => { setUncommitted([]); setCommitted(c) }} />
   const loadFailures = (
     <>
-      {artifactsError ? <ErrorState compact title="Could not load proposed files" message={artifactsError} onRetry={retryArtifacts} /> : null}
-      {eventsError ? (
-        <ErrorState compact title="Could not check for applied files not yet committed" message={eventsError} onRetry={() => setEventsAttempt((n) => n + 1)} />
-      ) : null}
+      {artifactsError ? <ErrorState compact title="Could not load the files this run proposes" message={artifactsError} onRetry={retryArtifacts} /> : null}
+      {eventsError ? <ErrorState compact title="Could not check for applied files not yet committed" message={eventsError} onRetry={() => setEventsAttempt((n) => n + 1)} /> : null}
     </>
   )
-  if (all.length === 0 && uncommitted.length === 0 && !committed) {
-    return artifactsError || eventsError ? <section className="artifacts" aria-label="Proposed files">{loadFailures}</section> : null
+  const hasFailure = artifactsError !== undefined || eventsError !== undefined
+  if (all.length === 0) {
+    if (uncommitted.length === 0 && !committed && !hasFailure) return null
+    return <section className="run-card" aria-label="Applied files">{loadFailures}{commit}</section>
   }
 
   const apply = async (items: Artifact[]): Promise<void> => {
+    if (busy) return
     const overwrites = items.filter((a) => a.exists).length
     const ok = await confirm({
       title: items.length === 1 ? 'Apply file to project?' : `Apply ${items.length} files to project?`,
@@ -280,7 +285,7 @@ export function ArtifactsPanel({ run, onSummary }: { run: Run; onSummary?(summar
           const next: Applied = { ...a, [keyOf(artifact)]: result.created ? 'created' : 'updated' }
           // Earlier versions of the same file are replaced by this one.
           const at = all.indexOf(artifact)
-          for (const older of all.slice(0, Math.max(at, 0))) if (older.file === artifact.file && !next[keyOf(older)]) next[keyOf(older)] = 'superseded'
+          for (const other of all.slice(0, Math.max(at, 0))) if (other.file === artifact.file && !next[keyOf(other)]) next[keyOf(other)] = 'superseded'
           return next
         })
         setUncommitted((files) => (files.includes(result.file) ? files : [...files, result.file]))
@@ -296,89 +301,94 @@ export function ArtifactsPanel({ run, onSummary }: { run: Run; onSummary?(summar
     if (failures.length > 0) toast.error(`${pluralize(failures.length, 'file')} not applied`, failures.join('\n'))
   }
 
-  if (all.length === 0) {
+  const toggle = (set: typeof setPreviewing, key: string): void =>
+    set((current) => {
+      const next = new Set(current)
+      if (!next.delete(key)) next.add(key)
+      return next
+    })
+  const from = (artifact: Artifact): string => {
+    const step = groups.find((g) => g.step.path === artifact.path)?.step
+    return step ? `${step.title}${step.iteration ? `, round ${step.iteration}` : ''}` : ''
+  }
+  const row = (artifact: Artifact, extra?: ReactNode): ReactNode => {
+    const key = keyOf(artifact)
+    const state = applied[key]
+    const open = previewing.has(key)
+    // With one file the button at the bottom is the same button.
+    const own = pending.length > 1 || extra === undefined || pending[0] !== artifact
     return (
-      <section className="artifacts" aria-label="Applied files">
-        {loadFailures}
-        <CommitPanel run={run} files={uncommitted} committed={committed} onCommitted={(c) => { setUncommitted([]); setCommitted(c) }} />
-      </section>
+      <>
+        <div className="artifact__row">
+          <div className="artifact__text">
+            <code className="artifact__file">{artifact.file}</code>
+            <span className="muted">
+              {artifact.incomplete
+                ? 'Cut short: the answer ended before this file did, so it cannot be applied.'
+                : `${artifact.exists ? 'Replaces a file' : 'New file'} · ${pluralize(artifact.content.split('\n').length, 'line')} · from ${from(artifact)}`}
+            </span>
+          </div>
+          {state === 'superseded' ? <Badge>Replaced by a later version</Badge> : state ? <Badge tone="success" icon="check">{state === 'created' ? 'Created' : 'Updated'}</Badge> : null}
+          {extra}
+          <Button size="sm" variant="ghost" aria-expanded={open} onClick={() => toggle(setPreviewing, key)}>{open ? 'Hide changes' : 'See changes'}</Button>
+          {own && state === undefined && !artifact.incomplete ? (
+            <Button size="sm" loading={applying === key} disabled={!projectPath || (busy && applying !== key)} aria-label={`Apply ${artifact.file}`} onClick={() => void apply([artifact])}>Apply…</Button>
+          ) : null}
+        </div>
+        <Collapse open={open}>{open ? <ArtifactPreview artifact={artifact} projectPath={projectPath} /> : null}</Collapse>
+      </>
     )
   }
+  const shown = opened ?? !folded
+  // Said only when it is certain: a step may have edited files itself, a pull request may hold them, or they were applied on an earlier visit.
+  const untouched = uncommitted.length === 0 && !committed && eventsError === undefined && neverApplied && Object.keys(applied).length === 0 && !run.stepRuns.some((s) => s.cliEdits || s.pullRequest?.result)
 
   return (
-    <section className="artifacts" id="proposed-files" aria-labelledby="artifacts-heading">
+    <section className="run-card" id="proposed-files" aria-labelledby="artifacts-heading">
       {loadFailures}
-      <div className="artifacts__head">
-        <h3 id="artifacts-heading" className="artifacts__title"><Icon name="file" size={16} /> Proposed files</h3>
-        <Badge>{filesCount === all.length ? all.length : `${filesCount} files · ${all.length} versions`}</Badge>
+      <div className="run-card__head">
+        <Icon name="file" size={18} />
+        <h3 id="artifacts-heading" className="run-card__title">{pluralize(latest.length, 'proposed file')}{active ? ' so far' : ''}</h3>
         <span className="spacer" />
-        {!projectPath ? <span className="faint">Set a folder on the project to apply files.</span> : null}
-        <Button
-          variant="primary"
-          size="sm"
-          icon="download"
-          disabled={!projectPath || pendingLatest.length === 0}
-          loading={busy}
-          onClick={() => void apply(pendingLatest)}
-        >
-          Apply all{pendingLatest.length !== filesCount ? ` (${pendingLatest.length})` : ''}
-        </Button>
+        {folded || opened !== undefined ? <Button size="sm" variant="ghost" aria-expanded={shown} onClick={() => setOpened(!shown)}>{shown ? 'Hide' : 'Show'}</Button> : null}
       </div>
-      {groups.map(({ step, artifacts }) => (
-        <div key={step.path} className="artifact-group">
-          <h4 className="artifact-group__title">
-            {step.title}
-            {step.iteration ? <span className="faint"> · iteration {step.iteration}</span> : null}
-          </h4>
+      {shown ? (
+        <>
+          <p className="muted">
+            {!projectPath
+              ? 'This project has no folder, so the files cannot be applied. Set one in the project’s settings.'
+              : pending.length === latest.length
+                ? `${untouched ? 'Nothing has been changed in your project yet. ' : ''}Look at each file, then apply what you want.`
+                : pending.length > 0
+                  ? `${pluralize(pending.length, 'file')} not applied yet.`
+                  : 'Everything that can be applied is in your project.'}
+          </p>
           <ul className="artifact-list">
-            {artifacts.map((artifact) => {
-              const key = keyOf(artifact)
-              const state = applied[key]
-              const open = previewing.has(key)
+            {latest.map((artifact) => {
+              const earlier = all.filter((a) => a.file === artifact.file && a !== artifact)
+              const open = older.has(artifact.file)
               return (
-                <li key={key} className="artifact">
-                  <div className="artifact__row">
-                    <Icon name="file" size={15} />
-                    <code className="artifact__file truncate">{artifact.file}</code>
-                    {artifact.incomplete ? <Badge tone="error" title="The answer ended before this file was closed, so it is probably cut short and cannot be applied.">Incomplete</Badge> : <Badge tone={artifact.exists ? 'warning' : 'success'}>{artifact.exists ? 'Overwrite' : 'New file'}</Badge>}
-                    <span className="faint">{artifact.language} · {pluralize(artifact.content.split('\n').length, 'line')}</span>
-                    <span className="spacer" />
-                    {state === 'superseded' ? <Badge tone="neutral">Replaced by a later version</Badge> : state ? <Badge tone="success" icon="check">{state === 'created' ? 'Created' : 'Updated'}</Badge> : null}
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      aria-expanded={open}
-                      onClick={() =>
-                        setPreviewing((p) => {
-                          const next = new Set(p)
-                          if (next.has(key)) next.delete(key)
-                          else next.add(key)
-                          return next
-                        })
-                      }
-                    >
-                      {open ? 'Hide' : 'Preview'}
-                    </Button>
-                    <Button size="sm" loading={applying === key} disabled={!projectPath || (busy && applying !== key) || state !== undefined || artifact.incomplete !== undefined} onClick={() => void apply([artifact])}>
-                      Apply to project
-                    </Button>
-                  </div>
-                  <Collapse open={open}>{open ? <ArtifactPreview artifact={artifact} projectPath={projectPath} /> : null}</Collapse>
+                <li key={artifact.file} className="artifact">
+                  {row(
+                    artifact,
+                    earlier.length > 0 ? <Button size="sm" variant="ghost" aria-expanded={open} onClick={() => toggle(setOlder, artifact.file)}>{open ? 'Hide earlier versions' : `${pluralize(earlier.length, 'earlier version')}`}</Button> : null
+                  )}
+                  {open ? <ul className="artifact-list artifact-list--older" aria-label={`Earlier versions of ${artifact.file}`}>{earlier.map((a) => <li key={keyOf(a)}>{row(a)}</li>)}</ul> : null}
                 </li>
               )
             })}
           </ul>
-        </div>
-      ))}
-      <CommitPanel
-        run={run}
-        files={uncommitted}
-        committed={committed}
-        onCommitted={(c) => {
-          setUncommitted([])
-          setCommitted(c)
-        }}
-      />
+          {pending.length > 0 ? (
+            <div className="run-card__actions">
+              <span className="spacer" />
+              <Button variant={primary ? 'primary' : 'secondary'} disabled={!projectPath} loading={busy} onClick={() => void apply(pending)}>
+                {pending.length === 1 ? 'Apply to project…' : `Apply all ${pending.length} files…`}
+              </Button>
+            </div>
+          ) : null}
+          {commit}
+        </>
+      ) : null}
     </section>
   )
 }

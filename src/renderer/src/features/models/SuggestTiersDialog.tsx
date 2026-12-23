@@ -90,16 +90,16 @@ export function SuggestTiersDialog({ open, factory, onClose, onApply }: Props) {
     <Modal
       open={open}
       onClose={close}
-      title="Suggest a tier for each step"
+      title="Suggest a level for each step"
       description="A model reads each step's title and prompt, as written, and says how hard it is. You choose which suggestions to keep."
       size="lg"
       footer={footer}
     >
       {changes ? (
         changes.length === 0 ? (
-          <p className="muted">Every step already has the tier the model would pick. Nothing to change.</p>
+          <p className="muted">Every step already has the level the model would pick.</p>
         ) : (
-          <ul className="proposal-list" aria-label="Suggested tier changes">
+          <ul className="proposal-list" aria-label="Suggested level changes">
             {changes.map((change) => (
               <li key={change.id} className="proposal">
                 <label className="proposal__label">
@@ -107,7 +107,7 @@ export function SuggestTiersDialog({ open, factory, onClose, onApply }: Props) {
                   <span className="proposal__main">
                     <span className="row">
                       <strong>{change.title}</strong>
-                      <span className="faint">{change.from ? tierOptionLabel(change.from) : 'No tier'} →</span>
+                      <span className="faint">{change.from ? tierOptionLabel(change.from) : 'No level'} →</span>
                       <Badge tone="info">{tierOptionLabel(change.to)}</Badge>
                     </span>
                     {change.why ? <span className="muted tier-suggestion__why">{change.why}</span> : null}
@@ -122,7 +122,7 @@ export function SuggestTiersDialog({ open, factory, onClose, onApply }: Props) {
           {steps.length === 0 ? <p className="muted">This factory has no model steps to rate yet.</p> : null}
           {error ? <p className="field__error" role="alert">{error}</p> : null}
           <ProviderModelPicker value={choice} onChange={setChoice} inheritLabel="Factory default" fallbackProviderId={factory.providerId} />
-          <p className="faint">Tip: a strong model rates best; this is one short call.</p>
+          <p className="faint">One short call. A strong model rates best.</p>
         </div>
       )}
     </Modal>

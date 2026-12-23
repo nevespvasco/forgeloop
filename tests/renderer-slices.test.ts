@@ -36,7 +36,7 @@ describe('the run view', () => {
   })
 
   it('says a slice loop ended because every slice was built', () => {
-    expect(describeLoopEnd({ reason: 'items', iterations: 4 })).toEqual({ tone: 'success', text: 'Every slice was built, in 4 passes.' })
+    expect(describeLoopEnd({ reason: 'items', iterations: 4 })).toEqual({ tone: 'success', text: 'Every slice was built, in 4 rounds.' })
     expect(loopEndBadge({ reason: 'items', iterations: 4 })).toEqual({ tone: 'success', text: 'All slices built' })
   })
 

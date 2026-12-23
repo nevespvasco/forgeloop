@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Button, Callout, Dialog, DialogContent, TextField } from 'aifactory-ui'
+import { Callout, Dialog, DialogContent, TextField } from 'aifactory-ui'
+import { Button } from './ui'
 import { errorText } from '../hooks'
 
 export interface ConfirmDialogProps {
@@ -68,8 +69,8 @@ export function ConfirmDialog({ open, title, description, children, confirmLabel
         }}
         footer={
           <>
-            <Button size="sm" onClick={onClose} disabled={busy} data-autofocus={danger ? '' : undefined}>Cancel</Button>
-            <Button size="sm" variant={danger ? 'danger' : 'primary'} disabled={!ready} loading={busy} onClick={() => void confirm()}>{confirmLabel}</Button>
+            <Button onClick={onClose} disabled={busy} data-autofocus={danger ? '' : undefined}>Cancel</Button>
+            <Button variant={danger ? 'danger' : 'primary'} disabled={!ready} loading={busy} onClick={() => void confirm()}>{confirmLabel}</Button>
           </>
         }
       >

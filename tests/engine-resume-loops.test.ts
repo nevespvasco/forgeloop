@@ -199,6 +199,23 @@ describe('RunManager.resume keeps what the run was (ADR-0113)', () => {
     return { manager: new RunManager(deps), runs }
   }
 
+  it('hands a message on until a step that succeeded has read it, then never again (ADR-0129)', async () => {
+    // `pick` fails first, then `build` fails with the message in hand, then `build` succeeds and `check` fails.
+    const script: Record<string, (string | Error)[]> = { pick: [new Error('down'), 'picked'], build: [new Error('down'), 'built'], check: [new Error('down'), 'fine'] }
+    const provider = scripted((req) => script[req.prompt]?.shift() ?? 'x')
+    const f = factory([{ ...step({ id: 'pick', prompt: 'pick', kind: 'plan' }), classifies: true }, step({ id: 'build', prompt: 'build', kind: 'generate' }), step({ id: 'check', prompt: 'check' })])
+    const { manager: m, runs } = await manager(provider, f)
+    let { runId } = await m.start({ factoryId: f.id, input: 'task' }, 'autopilot', { steer: ['Use the {{x}} client.', ' '] })
+    await m.wait(runId)
+    for (let i = 0; i < 3; i++) {
+      runId = (await m.resume(runId)).runId
+      await m.wait(runId)
+    }
+    expect((await runs.get(runId))?.status).toBe('succeeded')
+    const told = provider.requests.map((r) => [r.prompt, (r.system ?? '').includes('Use the { {x} } client.')])
+    expect(told).toEqual([['pick', false], ['pick', false], ['build', true], ['build', true], ['check', false], ['check', false]])
+  })
+
   it('hands the checks the first run chose to the resumed run, and goes on inside the loop', async () => {
     const provider = scripted((req) => (req.prompt.includes('classify') ? '```verification-plan\n["ui"]\n```' : req.prompt.includes('review ui') ? verdict('ui', provider.requests.length > 4 ? 'pass' : 'fail') : verdict('baseline', 'pass')))
     const f = factory([{ ...step({ id: 'cls', prompt: 'classify' }), classifies: true }, verifyLoop([suite('base', 'baseline'), suite('ui', 'ui')], 1)])

@@ -13,7 +13,7 @@ interface EmptyStateProps {
 }
 
 /**
- * The kit's empty state, without its card. The `empty` class is a hook: feature CSS adds the entrance stagger, the faint
+ * The kit's empty state, without its card. The `empty` class is a hook: feature CSS adds the faint
  * drifting grid behind a full-size one, and the heading that reveals word by word (a compact one just shows it).
  */
 export function EmptyState({ icon, title, description, children, compact }: EmptyStateProps) {

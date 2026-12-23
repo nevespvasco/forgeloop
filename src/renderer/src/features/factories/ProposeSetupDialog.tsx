@@ -7,8 +7,10 @@ import { MAX_SKILLS_PER_STEP } from '@shared/skills-helpers'
 import { api } from '@/api'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
+import { Callout } from '@/components/Callout'
 import { ErrorState } from '@/components/EmptyState'
 import { Segmented, TextArea } from '@/components/Fields'
+import { Icon } from '@/components/Icon'
 import { LogoLoader } from '@/components/LogoLoader'
 import { Modal } from '@/components/Modal'
 import { ProviderModelPicker, type ProviderChoice } from '@/components/ProviderModelPicker'
@@ -16,6 +18,7 @@ import { errorMessage } from '@/lib/errors'
 import { pluralize } from '@/lib/format'
 import { nameFromTask, type SetupChange } from '@/lib/factoryFlow'
 import { tierOptionLabel } from '@/lib/modelStrategy'
+import { navigate } from '@/lib/router'
 import { conditionSummary } from '@/lib/stepSummary'
 import { KIND_META, KIND_TONE } from '@/lib/steps'
 import { useCatalog } from '@/state/catalog'
@@ -42,7 +45,7 @@ export type { SetupChange }
 
 const STRATEGY_LABEL: Record<ModelStrategy, string> = {
   single: 'One model for every step',
-  'by-kind': 'A model per difficulty'
+  'by-kind': 'A model for each level'
 }
 
 type Phase = 'brief' | 'draft'
@@ -214,7 +217,7 @@ export function ProposeSetupDialog({ open, factory, start = 'draft', identity, o
       </>
     ) : proposal ? (
       <>
-        <Button variant="danger" onClick={onClose}>Discard</Button>
+        <Button onClick={onClose}>Cancel</Button>
         <span className="spacer" />
         <Button icon="refresh" onClick={() => void run(brief)}>Try again</Button>
         <Button variant="primary" disabled={identity ? nameProblem !== undefined : nothing} onClick={() => void apply()}>
@@ -242,7 +245,6 @@ export function ProposeSetupDialog({ open, factory, start = 'draft', identity, o
             <TextArea
               id="setup-brief"
               ref={briefRef}
-              
               rows={5}
               value={brief}
               placeholder="e.g. Add input validation to the signup form, with tests"
@@ -255,8 +257,17 @@ export function ProposeSetupDialog({ open, factory, start = 'draft', identity, o
               }}
             />
           </div>
-          {modelLine}
-          {picker}
+          {usable.length === 0 ? (
+            <Callout tone="warning" role="status" icon={<Icon name="alert" size={16} />}>
+              A provider has to draft the steps, and none is switched on.{' '}
+              <button type="button" className="link-button" onClick={() => { onClose(); navigate({ page: 'settings', section: 'providers' }) }}>Set one up in Settings → Providers</button>
+            </Callout>
+          ) : (
+            <>
+              {modelLine}
+              {picker}
+            </>
+          )}
         </div>
       ) : busy ? (
         <div className="stack" role="status" aria-label="Drafting the setup">
@@ -299,8 +310,8 @@ export function ProposeSetupDialog({ open, factory, start = 'draft', identity, o
               <strong>{STRATEGY_LABEL[proposal.modelStrategy]}</strong>
               <span className="muted">
                 {factory.modelStrategy !== undefined && factory.modelStrategy !== proposal.modelStrategy
-                  ? `Model strategy. This factory uses “${STRATEGY_LABEL[factory.modelStrategy]}”; ticking changes it.`
-                  : 'Model strategy'}
+                  ? `How models are chosen. Now: “${STRATEGY_LABEL[factory.modelStrategy]}”; ticking changes it.`
+                  : 'How models are chosen'}
               </span>
             </span>
           </label>
@@ -334,7 +345,7 @@ export function ProposeSetupDialog({ open, factory, start = 'draft', identity, o
                         <span className="row">
                           <strong>{step.title}</strong>
                           <span className="kind-chip" data-tone={KIND_TONE[step.kind]}><span className="kind-chip__dot" aria-hidden="true" />{KIND_META[step.kind].label}</span>
-                          {step.tier ? <Badge tone="info" title="Suggested difficulty: picks the model through the tier mapping">{tierOptionLabel(step.tier)}</Badge> : null}
+                          {step.tier ? <Badge tone="info" title="Suggested level: decides which model runs the step">{tierOptionLabel(step.tier)}</Badge> : null}
                         </span>
                         {step.tierReason ? <span className="muted">{step.tierReason}</span> : null}
                         <span className="faint" data-testid="proposed-step-facts">{proposedFacts(step, proposal.steps).join(' · ')}</span>
@@ -344,7 +355,7 @@ export function ProposeSetupDialog({ open, factory, start = 'draft', identity, o
                       <div className="proposal__more">
                         <p className={`proposal__text${expanded ? '' : ' proposal__text--clamped'}`}>{full}</p>
                         <button type="button" className="link-button" aria-expanded={expanded} onClick={() => toggle(openPrompts, step.id, setOpenPrompts)}>
-                          {expanded ? 'Hide prompt' : 'Show prompt'}
+                          {expanded ? 'Show less' : 'Show all of it'}
                         </button>
                       </div>
                     ) : null}

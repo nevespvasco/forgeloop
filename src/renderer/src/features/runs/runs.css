@@ -1,104 +1,633 @@
-/* ---------- Run console ---------- */
+/*
+ * ---------- A run: its header, then two panes: what matters now and the steps, and the chosen step ----------
+ */
 .run {
-  container: run / inline-size;
   display: flex;
+  flex: 1;
   flex-direction: column;
-  gap: 1rem;
-}
-.run__header {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-}
-.run__title-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem 0.625rem;
-}
-.run__title {
   min-width: 0;
-  font-size: var(--text-lg);
-  font-weight: 600;
+  min-height: 0;
 }
-.run__stats {
+.run-head {
+  border-bottom: 1px solid var(--border);
+}
+.run-head__title {
+  font-size: var(--text-md);
+  font-weight: 500;
+}
+.run-state {
+  flex: none;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+.run-facts {
+  padding: var(--space-3) var(--page-pad);
+  border-bottom: 1px solid var(--border);
+}
+.run-facts dl {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2) var(--space-8);
   margin: 0;
-  font-variant-numeric: tabular-nums;
 }
-.run__stats > div {
-  display: flex;
-  flex-direction: column;
-  gap: 0.125rem;
+.run-facts dt {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
 }
-.run__stats dt {
-  font-size: var(--text-2xs);
-  font-weight: 600;
-  letter-spacing: var(--tracking-caps);
-  text-transform: uppercase;
-  color: var(--text-faint);
-}
-.run__stats dd {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem;
+.run-facts dd {
   margin: 0;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
-.run__input {
-  margin: 0.375rem 0 0;
-  padding: 0.625rem 0.75rem;
-  max-height: 14rem;
-  overflow: auto;
+.run-facts .cost,
+.run-step__facts .cost,
+.run-steps .cost {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+}
+.run-facts__failed {
+  color: var(--error);
+}
+.run-facts .link-button {
+  margin-top: var(--space-2);
+  font-size: var(--text-sm);
+}
+.run-facts__task {
+  max-width: var(--prose);
+  margin: var(--space-2) 0 0;
+  font-family: inherit;
+  font-size: var(--text-base);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* ---------- What matters now: flat parts with a line between; only a waiting question has a border of its own ---------- */
+.run-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-4) var(--page-pad);
+  border-bottom: 1px solid var(--border);
+}
+.run-card > p,
+.run-card__part p {
+  margin: 0;
+}
+.run-card--waiting {
+  margin: var(--space-4) var(--page-pad);
+  padding: var(--space-4);
+  background: var(--bg-elevated);
+  border: 1px solid var(--accent-line);
+  border-radius: var(--radius-lg);
+}
+.run-card--waiting:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.run-card--failed > .run-card__head > svg {
+  color: var(--error);
+}
+.run-card__head,
+.run-card.run-card--line,
+.run-card__actions {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.run-card__head > svg,
+.run-card--line > svg {
+  flex: none;
+  color: var(--text-muted);
+}
+.run-card__title {
+  min-width: 0;
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.run-card__grow {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+.run-card__error {
+  max-height: 14rem;
+  overflow: auto;
+  font-family: var(--font-mono);
   font-size: var(--text-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.run-card__part {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.run-card__count {
+  font-weight: 500;
+}
+.run-card__gate + .run-card__gate {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border);
+}
+.run-card__step {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+/* ---------- A waiting step: the same shape on the run page and in Needs you ---------- */
+.approval {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.approval__head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.approval__head > svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--accent);
+}
+.approval__head-text {
+  min-width: 0;
+}
+.approval__title {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: var(--weight-strong);
+  overflow-wrap: anywhere;
+}
+.approval__note {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+.approval__text {
+  max-height: 20rem;
+  margin: 0;
+  padding: var(--space-3);
+  overflow: auto;
+  font-size: var(--text-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   background: var(--bg-sunken);
   border: 1px solid var(--border);
   border-radius: var(--radius);
+}
+/* What will run is never cut: it wraps, and a long one scrolls. */
+.approval__command-text {
+  max-height: min(36rem, 70vh);
+  margin: 0;
+  padding: var(--space-3);
+  overflow: auto;
+  font-size: var(--text-base);
+  font-weight: var(--weight-strong);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--code-bg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+}
+.approval__command-text > span {
+  color: var(--success);
+}
+.approval__steps {
+  margin: 0;
+  padding-left: var(--space-5);
+  overflow-wrap: anywhere;
+}
+.approval__output {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.approval__output-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+}
+.approval__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.questions:focus {
+  outline: none;
+}
+.questions__card {
+  max-width: none;
+}
+
+/* ---------- Proposed files ---------- */
+.artifact-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.artifact-list > li {
+  min-width: 0;
+  border-top: 1px solid var(--border);
+}
+.artifact-list--older {
+  padding-left: var(--space-5);
+}
+.artifact__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
+}
+.artifact__text {
+  display: flex;
+  flex: 1 1 14rem;
+  flex-direction: column;
+  min-width: 0;
+  font-size: var(--text-sm);
+}
+.artifact__file {
+  overflow-wrap: anywhere;
+}
+.commit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+.commit__title {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: var(--weight-strong);
+}
+.commit__files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  padding: 0;
+  font-size: var(--text-sm);
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+.commit__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+}
+.commit__error {
+  margin: 0;
+  font-size: var(--text-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- Steps: one flat row each. The notes and the model give way first, then the title ---------- */
+.run-views {
+  padding: var(--space-3) var(--page-pad) var(--space-1);
+}
+.run-view {
+  margin: 0;
+  padding: var(--space-3) var(--page-pad) var(--space-6);
+}
+.run-steps {
+  margin: 0;
+  list-style: none;
+}
+.run-steps .row__main {
+  white-space: nowrap;
+}
+.run-steps .status-icon--success {
+  color: var(--text-faint);
+}
+.run-steps__heading {
+  padding-block: var(--space-2) var(--space-1);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+.run-steps__title {
+  flex: 0 1 auto;
+  min-width: 5rem;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+}
+[data-status='pending'] .run-steps__title,
+[data-status='skipped'] .run-steps__title {
+  color: var(--text-muted);
+}
+.run-steps__state,
+.run-steps__kind,
+.run-steps__notes,
+.run-steps__model,
+.run-steps__cost,
+.run-steps__time {
+  flex: none;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+[data-status='running'] .run-steps__state {
+  color: var(--info);
+}
+[data-status='awaiting-approval'] .run-steps__state {
+  color: var(--accent);
+}
+[data-status='failed'] .run-steps__state {
+  color: var(--error);
+}
+.run-steps__kind {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--text-faint);
+}
+.run-steps__notes {
+  display: flex;
+  flex: 1 1 0;
+  gap: var(--space-3);
+  min-width: 0;
+  overflow: hidden;
+}
+.run-steps__notes > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.run-steps__notes > [data-note] {
+  flex: none;
+}
+.run-steps__notes > [data-note='warning'] {
+  color: var(--warning);
+}
+.run-steps__notes > [data-note='error'] {
+  color: var(--error);
+}
+.run-steps__model {
+  flex: 0 20 auto;
+  min-width: 0;
+  max-width: 16rem;
+  overflow: hidden;
+  color: var(--text-faint);
+  text-overflow: ellipsis;
+}
+.run-steps__cost,
+.run-steps__time {
+  width: 3.75rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+/* Every figure left out here is in the step's own pane. */
+@container (max-width: 44rem) {
+  .run-steps__kind {
+    display: none;
+  }
+}
+@container (max-width: 34rem) {
+  .run-steps__model {
+    display: none;
+  }
+}
+@container (max-width: 26rem) {
+  .run-steps__cost {
+    display: none;
+  }
+}
+
+/* ---------- The chosen step ---------- */
+.run-step {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.run-step .pane__title {
+  overflow-wrap: anywhere;
+}
+.run-step__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: 0 var(--page-pad) var(--space-5);
+}
+.run-step__body > * {
+  flex: none;
+}
+.run-step__body p {
+  margin: 0;
+}
+.run-step__facts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  font-size: var(--text-sm);
+}
+.run-step__facts > div {
+  display: grid;
+  grid-template-columns: 6rem minmax(0, 1fr);
+}
+.run-step__facts dt {
+  color: var(--text-muted);
+}
+.run-step__facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.run-step__slices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  font-size: var(--text-sm);
+  list-style: none;
+}
+.run-step__slices > li {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+/*
+ * Beside the list, or alone where one pane fits, the answer takes the height that is left and scrolls inside it, which is what keeps a
+ * streamed answer at its end. Under the list it has a height of its own.
+ */
+@container split (min-width: 56.01rem) {
+  .run .run-step__body {
+    height: 100%;
+  }
+  .run .run-step__body > .step-output {
+    flex: 1 1 0;
+    min-height: 16rem;
+  }
+  .run .run-step__body > .step-output > :is(.step-output__scroll, .step-output__raw, .terminal) {
+    max-height: none;
+  }
+}
+@container split (max-width: 56rem) {
+  .run .split:not(.split--stack) .run-step__body {
+    height: 100%;
+  }
+  .run .split:not(.split--stack) .run-step__body > .step-output {
+    flex: 1 1 0;
+    min-height: 16rem;
+  }
+  .run .split:not(.split--stack) .run-step__body > .step-output > :is(.step-output__scroll, .step-output__raw, .terminal) {
+    max-height: none;
+  }
+}
+.step-work {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-top: var(--space-2);
+}
+.toolcalls,
+.plan {
+  width: 100%;
+  max-width: none;
+}
+/* The kit's trace viewer is a card; here it is a view of the page. */
+.run-timeline {
+  width: 100%;
+  max-width: none;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+/* The viewer keeps 47rem and scrolls; it still fits a pane a little narrower than that, but no less. */
+@container (min-width: 40rem) {
+  .run-timeline > div {
+    min-width: 0;
+  }
+}
+
+/* ---------- Follow-ups the agent proposed (ADR-0084) ---------- */
+.followups {
+  gap: 0;
+  border-bottom: 0;
+}
+.followups__heading {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 500;
+}
+.followups__heading .muted {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-regular);
+}
+.followups__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.followups__item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--border);
+}
+.followups__text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.followups__text p {
+  margin: 0;
+}
+.followups__title {
+  font-weight: var(--weight-medium);
+}
+.followups__detail {
+  white-space: pre-wrap;
+}
+.followups__actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* A comparison run next to the run it repeats (ADR-0148). */
+.run-compare {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  overflow-x: auto;
+}
+.run-compare__table {
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+.run-compare__table th,
+.run-compare__table td {
+  padding: var(--space-1) var(--space-3);
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+}
+.run-compare__table th[scope='row'] {
+  font-weight: var(--weight-medium);
+  color: var(--text-muted);
+}
+.publish__choices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 /* ---------- Step output ---------- */
 .step-output {
   display: flex;
   flex-direction: column;
-  overflow: hidden;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xl);
+  gap: var(--space-2);
+  min-width: 0;
 }
 .step-output__bar {
   display: flex;
-  align-items: center;
-  gap: 0.5rem;
+  flex: none;
   flex-wrap: wrap;
-  padding: var(--space-2) var(--space-3);
-  background: var(--bg-sunken);
-  border-bottom: 1px solid var(--border);
+  align-items: center;
+  gap: var(--space-2);
 }
 .step-output__scroll {
   position: relative;
   max-height: 30rem;
   overflow: auto;
-  padding: 0.5rem 0.875rem;
 }
 .step-output__raw {
   margin: 0;
   max-height: 30rem;
   overflow: auto;
-  padding: 0.625rem 0.875rem;
+  padding: 0;
   font-size: var(--text-sm);
   line-height: 1.55;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  background: var(--bg);
+  background: none;
   border: 0;
 }
 .step-output__scroll .step-output__raw {
   max-height: none;
-  padding: 0;
-  border: 0;
 }
 .step-output__empty {
   margin: 0.25rem 0;
@@ -119,45 +648,8 @@
     opacity: 0;
   }
 }
-
-/* ---------- Approval ---------- */
-.approval {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  background: var(--accent-soft);
-  border: 1px solid var(--accent-line);
-  border-radius: var(--radius);
-}
-.approval__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.375rem 0.625rem;
-}
-.approval__head > svg {
-  color: var(--accent);
-}
-.approval__prompt {
-  max-height: 20rem;
-  margin: 0;
-  padding: 0.625rem 0.75rem;
-  overflow: auto;
-  font-size: var(--text-sm);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  background: var(--bg-sunken);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
 .approval__edit {
   min-height: 10rem;
-}
-.approval__output-head {
-  display: flex;
-  justify-content: flex-end;
-  margin-bottom: 0.25rem;
 }
 .approval__rendered {
   max-height: 24rem;
@@ -166,164 +658,6 @@
   background: var(--bg-sunken);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-}
-.approval__actions {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-/* ---------- Questions with suggested answers ---------- */
-.questions__settled > summary {
-  cursor: pointer;
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-}
-.questions__settled .approval__rendered {
-  margin-top: var(--space-2);
-  max-height: 12rem;
-}
-.questions__progress {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-}
-.questions__dots {
-  display: inline-flex;
-  gap: 0.25rem;
-}
-.questions__dot {
-  width: 0.5rem;
-  height: 0.5rem;
-  border: 1px solid var(--border-strong);
-  border-radius: 50%;
-}
-.questions__dot--done {
-  background: var(--text-muted);
-  border-color: var(--text-muted);
-}
-.questions__dot--now {
-  border-color: var(--accent);
-  background: var(--accent);
-}
-.questions__text {
-  margin: 0;
-  font-size: var(--text-base);
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-.questions__text:focus-visible {
-  outline: none;
-}
-.questions__options {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-.questions__option {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: 0.5rem 0.75rem;
-  cursor: pointer;
-  background: var(--bg-sunken);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
-.questions__option:hover {
-  border-color: var(--border-strong);
-}
-.questions__option--on {
-  border-color: var(--accent-line);
-}
-.questions__option:has(input:focus-visible) {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-.questions__option input {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
-.questions__key {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 1.25rem;
-  height: 1.25rem;
-  color: var(--text-muted);
-  font-size: var(--text-xs);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-}
-.questions__label {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.questions__other {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  align-items: flex-start;
-}
-.questions__other .input {
-  width: 100%;
-}
-
-/* ---------- Artifacts ---------- */
-.artifacts {
-  display: flex;
-  flex-direction: column;
-  gap: 0.625rem;
-  padding: 0.875rem;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-}
-.artifacts__head {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-.artifacts__title {
-  display: flex;
-  align-items: center;
-  gap: 0.375rem;
-  font-size: var(--text-md);
-}
-.artifact-group__title {
-  margin-bottom: 0.375rem;
-  font-size: var(--text-xs);
-  font-weight: 600;
-  color: var(--text-muted);
-}
-.artifact-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.375rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.artifact {
-  background: var(--bg-sunken);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
-.artifact__row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  padding: 0.375rem 0.625rem;
-}
-.artifact__file {
-  max-width: 22rem;
-  font-size: var(--text-sm);
 }
 .artifact__preview {
   border-top: 1px solid var(--border);
@@ -365,26 +699,6 @@
   text-align: center;
   color: var(--success);
   user-select: none;
-}
-
-/* Narrow containers (e.g. the History split view) drop secondary detail from step headers. */
-@container run (max-width: 36rem) {
-  .run__stats {
-    gap: 0.5rem 1.25rem;
-  }
-}
-
-/* ---------- Run header extras ---------- */
-.run__hint {
-  margin: 0;
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-}
-.run__hint > svg {
-  vertical-align: -2px;
-}
-.run__budget {
-  min-width: 17rem;
 }
 /* Name | bar | used / limit | percent, on a shared grid so the bars line up whatever the numbers are. */
 .budget-meter {
@@ -453,6 +767,10 @@
   align-items: center;
   gap: 0.125rem 0.625rem;
 }
+/* The kit's meter has no width of its own, so in a row it would be an invisible line. */
+.budget__row > div:has(> [role='meter']) {
+  flex: 0 0 8rem;
+}
 .budget__label {
   font-family: var(--font-mono);
   font-size: var(--text-xs);
@@ -466,14 +784,6 @@
 .budget__flag--warn {
   color: var(--warning);
 }
-@keyframes flash {
-  0%,
-  60% {
-    box-shadow: 0 0 0 3px var(--accent-soft);
-    border-color: var(--accent);
-  }
-}
-
 /* ---------- Terminal (command steps) ---------- */
 .step-output__label {
   display: inline-flex;
@@ -515,12 +825,6 @@
   margin: 0.25rem 0 0;
   color: var(--text-faint);
 }
-
-/* ---------- Approval: feedback and commands ---------- */
-.approval__feedback {
-  min-height: 4.5rem;
-  background: var(--bg-elevated);
-}
 .approval__command {
   display: flex;
   flex-direction: column;
@@ -537,23 +841,6 @@
 }
 .approval__command dd {
   margin: 0;
-}
-.approval__command-text {
-  margin: 0;
-  padding: 0.625rem 0.75rem;
-  max-height: 14rem;
-  overflow: auto;
-  font-size: var(--text-base);
-  font-weight: 600;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  color: var(--text);
-  background: var(--code-bg);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
-}
-.approval__command-text > span {
-  color: var(--success);
 }
 .approval__missing {
   color: var(--error);
@@ -594,75 +881,6 @@
 .approval__file-state--warning {
   color: var(--warning);
 }
-.approval__run-command {
-  min-width: 9rem;
-  height: 2.25rem;
-  font-size: var(--text-base);
-  font-weight: 600;
-}
-
-/* ---------- Commit applied files ---------- */
-.commit {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  padding: 0.75rem;
-  background: var(--bg-sunken);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
-.commit__head {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-.commit__title {
-  font-size: var(--text-base);
-}
-.commit__files {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 0.75rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: var(--text-sm);
-}
-.commit__actions {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  font-size: var(--text-xs);
-}
-.commit__error {
-  margin: 0.25rem 0 0;
-  font-size: var(--text-sm);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-/* Origin chip and publishing */
-.run__origin {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.375rem;
-  max-width: 22rem;
-  padding: 0.125rem 0.5rem;
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-  text-decoration: none;
-  background: var(--bg-hover);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-}
-.run__origin:hover {
-  color: var(--text);
-  border-color: var(--border-strong);
-}
-.run__origin:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
 .publish {
   display: flex;
   flex-direction: column;
@@ -699,10 +917,6 @@
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }
-.publish__note {
-  margin: 0;
-  font-size: var(--text-sm);
-}
 
 /*
  * A long answer is hundreds of blocks inside a scroller a few screens tall. Blocks outside the visible part skip
@@ -719,7 +933,6 @@
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
-  padding: 0.75rem;
 }
 .pr-output__result {
   display: flex;
@@ -803,29 +1016,6 @@ button.device-run__shot--zoom {
   color: var(--text-muted);
   font-size: var(--text-sm);
 }
-.approval__device ol {
-  margin: 0 0 var(--space-2);
-  padding-left: 1.25rem;
-  font-size: var(--text-sm);
-}
-
-/* An ACP agent's plan (ADR-0056) */
-
-/* A gate arrives once: it rises into place and its edge pulses twice, then stays still. */
-.approval {
-  animation: approval-in var(--dur-base) var(--ease-out) both;
-}
-@keyframes approval-in {
-  from {
-    opacity: 0;
-    transform: translateY(var(--lift-y));
-  }
-}
-@keyframes attn-pulse {
-  50% {
-    box-shadow: 0 0 0 6px var(--accent-soft);
-  }
-}
 
 /* ---------- Context map ---------- */
 .ctxmap {
@@ -843,6 +1033,7 @@ button.device-run__shot--zoom {
   font-size: var(--text-xs);
 }
 .ctxmap__key {
+  margin-right: var(--space-1);
   display: inline-block;
   width: 0.5rem;
   height: 0.5rem;
@@ -853,152 +1044,10 @@ button.device-run__shot--zoom {
   font-size: var(--text-xs);
 }
 
-/* The kit's run pieces have a width of their own; here they fill the step. */
-.toolcalls,
-.plan,
-.waterfall__trace {
-  width: 100%;
-  max-width: none;
-}
-
-/* The kit's approval card has a width of its own; here it fills the step. */
-.approval-kit__card {
-  width: 100%;
-  max-width: none;
-}
-.approval-kit {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-/* A step brought into view from a search hit or a stage card flashes once (RunConsole.reveal). */
-[data-step-id].is-flash > div:last-child {
-  animation: flash 1.6s var(--ease);
-}
-
-/*
- * Stages and steps on one line. The kit's stage cards are 9.5rem to 14rem wide, so five or six stages scroll sideways
- * and a few never fill a wide pane: here they share the width and only scroll when each is under 6rem. A step header
- * wraps its kind, badges and figures onto a second line; here the title is what gives way, with an ellipsis.
- */
-.run__stages li[data-stage-id] {
-  min-width: 6rem;
-  max-width: none;
-}
-.run-steps [data-step-id] > div > button {
-  flex-wrap: nowrap;
-  white-space: nowrap;
-}
-.run-steps [data-step-id] > div > button > * {
-  flex: none;
-}
-.run-steps [data-step-id] > div > button > span:first-child {
-  flex: 1 1 0;
-  min-width: 4rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.run-steps [data-step-id] > div > button > span:last-child {
-  margin-left: auto;
-}
-
-/* Follow-ups the agent proposed (ADR-0084) */
-.followups {
-  margin-top: var(--space-4);
-}
-.followups__list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-.followups__item {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  padding-bottom: var(--space-3);
-  border-bottom: 1px solid var(--border);
-}
-.followups__item--dismissed,
-.followups__item--started {
-  opacity: 0.7;
-}
-.followups__title {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-weight: 600;
-}
-.followups__detail {
-  white-space: pre-wrap;
-}
-.followups__actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--space-2);
-  margin-top: var(--space-2);
-}
-
-/* What went wrong: the failure ledger's view of one run (ADR-0118) */
-.failures {
-  margin-top: var(--space-4);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-.failures__kind {
-  margin: 0;
-  font-weight: 600;
-}
-.failures__message {
-  margin: 0;
-  overflow-wrap: anywhere;
-  font-family: var(--font-mono);
-  font-size: var(--text-sm);
-  white-space: pre-wrap;
-}
-.failures__actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
-.failures__actions input {
-  flex: 1 1 14rem;
-  min-width: 0;
-}
-.failures__note {
-  margin: 0;
-}
-.failures__diagnosis {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding-top: var(--space-2);
-  border-top: 1px solid var(--border);
-}
-.failures__diagnosis p {
-  margin: 0;
-}
-.failures__label {
-  font-size: var(--text-sm);
-  font-weight: 600;
-}
-
 /* A gate with choices (ADR-0145): one button per answer, the last one the primary. */
 .approval__choices { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 
 /* Rubric scores of a run (ADR-0147). */
-.scores { margin-top: var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); }
-.scores__title { margin: 0; font-size: var(--text-md); }
+.scores { display: flex; flex-direction: column; gap: var(--space-2); }
 .scores__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
 .scores__item { display: flex; align-items: baseline; gap: var(--space-2); flex-wrap: wrap; }
-
-/* A comparison run next to the run it repeats (ADR-0148). */
-.compare { margin-top: var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); }
-.compare__table { border-collapse: collapse; font-size: var(--text-sm); }
-.compare__table th, .compare__table td { text-align: left; padding: var(--space-1) var(--space-3); border-bottom: 1px solid var(--border); }
-.compare__table th[scope='row'] { color: var(--text-muted); font-weight: 500; }

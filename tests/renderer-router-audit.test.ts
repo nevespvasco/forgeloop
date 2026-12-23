@@ -10,15 +10,18 @@ describe('router', () => {
     const routes: Route[] = [
       { page: 'home' },
       { page: 'factories' },
-      { page: 'factory', id: 'f1', tab: 'schedule' },
+      { page: 'factory', id: 'f1', tab: 'settings' },
+      { page: 'factory', id: 'f1', tab: 'settings', part: 'schedule' },
       { page: 'factory', id: 'f1', tab: 'task', runId: 'r1' },
+      { page: 'needs-you' },
       { page: 'history' },
+      { page: 'history', board: true },
       { page: 'history', runId: 'r1' },
       { page: 'history', runId: 'r1', step: 'input' },
       { page: 'history', runId: 'r1', step: 'loop#2/review' },
       { page: 'history', runId: 'r1', step: 'group/child id' },
       { page: 'settings' },
-      { page: 'settings', section: 'setup' },
+      { page: 'settings', section: 'runs' },
       { page: 'settings', section: 'models' },
       { page: 'templates' },
       { page: 'templates', id: 'tpl_1' },
@@ -36,6 +39,25 @@ describe('router', () => {
     expect(parseHash('#/')).toEqual({ page: 'home' })
     expect(parseHash('#/nowhere')).toEqual({ page: 'home' })
     expect(parseHash('#/factories')).toEqual({ page: 'factories' })
+  })
+
+  it('sends addresses that moved to where their screen went (ADR-0177)', () => {
+    expect(parseHash('#/work/decisions')).toEqual({ page: 'needs-you' })
+    expect(parseHash('#/work/followups')).toEqual({ page: 'needs-you' })
+    expect(parseHash('#/work/board')).toEqual({ page: 'history', board: true })
+    expect(parseHash('#/work/inbox')).toEqual({ page: 'work' })
+    expect(parseHash('#/settings/context')).toEqual({ page: 'settings', section: 'runs' })
+    expect(parseHash('#/settings/new-factories')).toEqual({ page: 'settings', section: 'runs' })
+    expect(parseHash('#/settings/setup')).toEqual({ page: 'settings', section: 'general' })
+    expect(parseHash('#/settings/about')).toEqual({ page: 'settings', section: 'general' })
+    expect(parseHash('#/projects/p1/overview')).toEqual({ page: 'projects', id: 'p1' })
+    expect(parseHash('#/projects/p1/workspace')).toEqual({ page: 'projects', id: 'p1', tab: 'settings' })
+  })
+
+  it('does not treat words every object has as an address, and survives a broken escape', () => {
+    expect(parseHash('#/settings/constructor')).toEqual({ page: 'settings' })
+    expect(parseHash('#/factory/f1/toString')).toEqual({ page: 'factory', id: 'f1', tab: 'task' })
+    expect(parseHash('#/history/%E0%A4%A')).toEqual({ page: 'history', runId: '%E0%A4%A' })
   })
 
   it('ignores unknown tabs and settings sections', () => {

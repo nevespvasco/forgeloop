@@ -151,7 +151,7 @@ export interface Host {
 }
 
 /** The service layer behind `window.factory`. Pure Node; fully testable without Electron. */
-export type AppServices = Omit<FactoryApi, 'onRunEvent' | 'onMenuCommand' | 'onUpdateStatus' | 'onAppRunStatus'> & {
+export type AppServices = Omit<FactoryApi, 'onRunEvent' | 'onMenuCommand' | 'onUpdateStatus' | 'onAppRunStatus' | 'setUnsaved'> & {
   /** Run once at startup. */
   init(): Promise<void>
   shutdown(): void

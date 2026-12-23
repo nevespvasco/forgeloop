@@ -34,7 +34,7 @@ describe('stepModelPlan', () => {
   it('flags a step that would fail and shows notes for skipped tier rows', () => {
     const f = factory([step({ id: 'a', kind: 'review', prompt: 'r', providerId: 'off' }), step({ id: 'b', kind: 'plan', prompt: 'p' })], { tierModels: { strong: { providerId: 'gone' } } })
     const [a, b] = stepModelPlan({ factory: f, defaultProviderId: undefined, providers })
-    expect(a?.problem).toContain('disabled')
+    expect(a?.problem).toContain('is off; this step will fail')
     expect(b?.label).toBe('First ready provider')
     expect(b?.notes[0]).toContain('no longer exists')
   })

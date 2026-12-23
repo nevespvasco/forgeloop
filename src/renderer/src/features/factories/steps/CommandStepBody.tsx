@@ -1,16 +1,17 @@
+import { Field, NumberField, Switch } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
-import { Field, NumberField } from '@/components/Fields'
+import { MoreOptions } from '@/components/MoreOptions'
 import { DEFAULT_COMMAND_TIMEOUT_SEC } from '@/lib/steps'
-import { runsOnSummary, timeLimitSummary } from '@/lib/stepSummary'
+import { runsOnSummary } from '@/lib/stepSummary'
 import { CommandTarget } from '../CommandTarget'
+import { RememberSwitch } from './AnswerSettings'
 import type { BodyProps } from './bodies'
-import { RememberRow, ReviewRow, RunsRow } from './commonRows'
 import { FolderCallout } from './FolderCallout'
-import { SettingRow, SettingSwitch, SettingsGroup } from './SettingRow'
+import { RunSettings } from './RunSettings'
+import { commandResultChanges } from './stepText'
 
 /** A shell command: the text itself is the main thing. It is never templated, so model output can't end up in it. */
 export function CommandStepBody({ step, rootSteps, projectPath, issues, onChange }: BodyProps) {
-  const seconds = step.timeoutSec ?? DEFAULT_COMMAND_TIMEOUT_SEC
   return (
     <>
       {issues.needsFolder ? <FolderCallout>Commands run in the project folder. Set it on the project, otherwise this step cannot run.</FolderCallout> : null}
@@ -33,34 +34,32 @@ export function CommandStepBody({ step, rootSteps, projectPath, issues, onChange
           <Icon name="shield" size={13} /> Runs with <code>sh -c</code> in {projectPath ?? 'the project folder'}. <code>{'{{…}}'}</code> is never replaced, so model output can never end up in a shell command.
         </p>
       </div>
-      <SettingsGroup>
-        <SettingRow icon="terminal" label="Runs on" value={runsOnSummary(step)}>
-          <CommandTarget step={step} onChange={onChange} />
-        </SettingRow>
-        <ReviewRow step={step} rootSteps={rootSteps} issue={issues.gate} asks onChange={onChange} />
-        <SettingRow icon="clock" label="Time limit" value={`Stopped after ${timeLimitSummary(seconds)}`}>
-          <Field label="Seconds" hint={`The process group is killed after this long. Default ${DEFAULT_COMMAND_TIMEOUT_SEC}.`}>
+      <div className="step-groups">
+        <RunSettings step={step} rootSteps={rootSteps} issues={issues} stops="asks" onChange={onChange} />
+        <MoreOptions label="If it fails, and its output" changed={commandResultChanges(step)}>
+          <Switch
+            checked={step.allowFailure ?? false}
+            onChange={(allowFailure) => onChange({ ...step, allowFailure: allowFailure || undefined })}
+            label="Keep going if it fails"
+            description="A later step can read the exit code. Off: a failure stops the run."
+          />
+          <Field label="Time limit (seconds)" hint="The command and everything it started are stopped after this long.">
             {(id) => (
               <NumberField
                 id={id}
                 min={1}
                 max={3600}
-                value={seconds}
+                value={step.timeoutSec ?? DEFAULT_COMMAND_TIMEOUT_SEC}
                 onCommit={(timeoutSec) => onChange({ ...step, timeoutSec: timeoutSec === DEFAULT_COMMAND_TIMEOUT_SEC ? undefined : timeoutSec })}
               />
             )}
           </Field>
-        </SettingRow>
-        <SettingSwitch
-          icon="alert"
-          label="If it fails"
-          value={step.allowFailure ? 'Keeps going; a later step can read the exit code' : 'Stops the run'}
-          checked={step.allowFailure ?? false}
-          onChange={(allowFailure) => onChange({ ...step, allowFailure: allowFailure || undefined })}
-        />
-        <RunsRow step={step} rootSteps={rootSteps} issue={issues.condition} onChange={onChange} />
-        <RememberRow step={step} onChange={onChange} />
-      </SettingsGroup>
+          <RememberSwitch step={step} onChange={onChange} />
+        </MoreOptions>
+        <MoreOptions label="Where it runs" changed={[step.target && runsOnSummary(step)]}>
+          <CommandTarget step={step} onChange={onChange} />
+        </MoreOptions>
+      </div>
     </>
   )
 }

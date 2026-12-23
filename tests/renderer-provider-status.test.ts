@@ -33,7 +33,7 @@ describe('providerStatus', () => {
   })
 
   it('says a disabled provider is disabled whatever else is true', () => {
-    expect(providerStatus(provider({ enabled: false, hasSecret: true }), []).label).toBe('Disabled')
+    expect(providerStatus(provider({ enabled: false, hasSecret: true }), []).label).toBe('Off')
   })
 
   it('does not call a CLI ready when the setup check could not find the command', () => {

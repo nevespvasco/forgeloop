@@ -74,10 +74,9 @@ export function CommandAccessEditor({ value, onChange, suggestions = [] }: Props
 
       {value.level === 'all' ? (
         <Callout tone="warning" role="note" icon={<Icon name="alert" size={16} />} title="Commands run as you, with no limit beyond the ask-first list">
-The tool can run any command with your permissions and read the environment it was started with. The ask-first list is a safety net, not a wall: a
-            command can be wrapped (<code>sh -c "…"</code>) in a way a prefix does not catch. Only use this on projects and factories you trust.
-          
-</Callout>
+          The tool can run any command with your permissions and read the environment it was started with. The ask-first list is a safety net, not a wall: a
+          command can be wrapped (<code>sh -c "…"</code>) in a way a prefix does not catch. Only use this on projects and factories you trust.
+        </Callout>
       ) : null}
 
       {value.level === 'allowed' ? (

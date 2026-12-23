@@ -39,6 +39,8 @@ export default defineConfig({
     define: { __MOCK_API__: process.env.FORGELOOP_MOCK_API === '1' ? 'true' : 'false' },
     build: {
       outDir: resolve('out-autopilot/renderer'),
+      // Every font stays a file: the page's content policy refuses one written into the stylesheet.
+      assetsInlineLimit: 0,
       minify: true,
       cssMinify: true,
       sourcemap: false,

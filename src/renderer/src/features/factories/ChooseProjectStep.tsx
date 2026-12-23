@@ -135,7 +135,6 @@ export function ChooseProjectStep({ onPick, autoFocusFilter = true }: { onPick(p
                 <TextInput
                   id={id}
                   ref={nameRef}
-                  
                   value={name}
                   maxLength={80}
                   onChange={(e) => setName(e.target.value)}
@@ -154,7 +153,9 @@ export function ChooseProjectStep({ onPick, autoFocusFilter = true }: { onPick(p
             </div>
           </>
         ) : (
-          <Button icon="plus" variant="ghost" onClick={() => void chooseFolder()}>Add a project folder…</Button>
+          <div className="row">
+            <Button icon="plus" variant={projects.length > 0 ? 'secondary' : 'primary'} onClick={() => void chooseFolder()}>Add project…</Button>
+          </div>
         )}
       </section>
     </div>

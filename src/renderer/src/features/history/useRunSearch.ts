@@ -12,7 +12,8 @@ export type SearchState =
   | { status: 'error'; message: string }
 
 const DEBOUNCE_MS = 250
-const LIMIT = 50
+/** Hits asked for at once. The page filters them afterwards, so it asks for many. */
+export const SEARCH_LIMIT = 200
 
 /**
  * Full-text search over run inputs, prompts and outputs. Starts at two characters, waits for the user to
@@ -31,7 +32,7 @@ export function useRunSearch(query: string): { state: SearchState; active: boole
     }
     let stale = false
     setState({ status: 'loading' })
-    api.runs.search(debounced, LIMIT).then(
+    api.runs.search(debounced, SEARCH_LIMIT).then(
       (hits) => {
         if (!stale) setState({ status: 'ready', hits })
       },

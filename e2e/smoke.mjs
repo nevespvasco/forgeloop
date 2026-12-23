@@ -109,6 +109,14 @@ const app = await electron.launch({
   // No test reaches the release feed (ADR-0038): the packaged app would otherwise check GitHub after launch.
   env: { ...process.env, GIT_SSH_COMMAND: fakeSsh, FORGELOOP_DISABLE_UPDATES: '1' }
 })
+// The question about unsaved edits is a native dialog: it is answered here, and counted. "Discard changes" unless a check says otherwise.
+await app.evaluate(({ dialog }) => {
+  globalThis.leave = { asked: [], response: 0 }
+  dialog.showMessageBox = async (...args) => {
+    globalThis.leave.asked.push(args.at(-1))
+    return { response: globalThis.leave.response, checkboxChecked: false }
+  }
+})
 const page = await app.firstWindow()
 const errors = []
 page.on('pageerror', (e) => errors.push(e.message))
@@ -167,10 +175,10 @@ try {
   await sleep(300)
   await shot('02-factory')
   // The setup is a path of tabs (ADR-0041, ADR-0043); Safety and budget and the Schedule moved into the settings drawer.
-  for (const name of ['Task', 'Steps', 'Model strategy', 'Skills']) await page.getByRole('tab', { name, exact: true }).waitFor({ timeout: 5000 })
-  if ((await page.getByRole('tab', { name: /^(Basics|Project|Design|Context|Setup|Run|Safety and budget|Schedule)$/ }).count()) !== 0) throw new Error('a retired tab is still there: name, description and project are settled when a factory is created (ADR-0046)')
+  for (const name of ['Task', 'Steps', 'Models', 'Skills', 'Settings']) await page.getByRole('tab', { name, exact: true }).waitFor({ timeout: 5000 })
+  if ((await page.getByRole('tab', { name: /^(Basics|Project|Design|Context|Setup|Run|Model strategy|Safety and budget|Schedule)$/ }).count()) !== 0) throw new Error('a retired tab is still there: name, description and project are settled when a factory is created (ADR-0046)')
   await page.getByRole('tab', { name: 'Task', exact: true }).click()
-  if ((await page.locator('.setup-tab').getByRole('heading', { name: /^Project/ }).count()) !== 0) throw new Error('the setup must not show the project (ADR-0046)')
+  if ((await page.locator('#workspace-panel-task').getByRole('heading', { name: /^Project/ }).count()) !== 0) throw new Error('the setup must not show the project (ADR-0046)')
   await page.getByRole('button', { name: /(Set up|Add steps) with AI/ }).waitFor({ timeout: 5000 })
   if ((await page.getByText('Provider for this run').count()) !== 0) throw new Error('the Task tab must not offer a provider for this run (ADR-0047)')
   // Names are unique per project and can be changed (ADR-0047).
@@ -189,13 +197,17 @@ try {
   await page.getByRole('heading', { name: 'E2E renamed' }).waitFor({ timeout: 5000 })
   await page.evaluate((f) => window.factory.factories.delete(f.id), second)
   log('names: a duplicate is refused, the header renames, the task tab has no per-run provider')
-  await page.getByRole('button', { name: 'Factory actions' }).click()
-  await page.getByRole('menuitem', { name: /Factory settings/ }).click()
+  // Limits, permissions and schedule are on one visible tab, not behind a menu (ADR-0177), and an old address of theirs still lands there.
+  await page.getByRole('tab', { name: 'Settings', exact: true }).click()
   await page.getByText('Max cost (USD)').first().waitFor({ timeout: 5000 })
-  await page.getByRole('tab', { name: 'Schedule', exact: true }).waitFor({ timeout: 5000 }).catch(() => {})
-  await page.keyboard.press('Escape')
-  log('factory tabs: the setup walks in order, and safety, budget and schedule are in the settings drawer')
+  await page.getByText('Trust commands').first().waitFor({ timeout: 5000 })
+  await page.getByText(/^Schedule/).first().waitFor({ timeout: 5000 })
+  await page.evaluate(() => (location.hash = location.hash.replace(/\/settings.*$/, '/safety')))
+  await page.waitForFunction(() => document.querySelector('[role="tab"][aria-selected="true"]')?.textContent?.startsWith('Settings'), undefined, { timeout: 5000 })
   await page.getByText('Where a run works').first().waitFor({ state: 'detached', timeout: 5000 })
+  await page.getByRole('tab', { name: 'Task', exact: true }).click()
+  await page.getByText('Max cost (USD)').first().waitFor({ state: 'detached', timeout: 5000 })
+  log('factory tabs: limits, permissions and schedule are on the Settings tab')
 
   // 3. Run from the UI.
   const box = page.locator('textarea').first()
@@ -209,24 +221,26 @@ try {
   await shot('03-run-finished')
   log('run finished and streamed output rendered')
 
-  // 3b. The stage strip: one card per step, in order, finished, naming the model each used.
-  const stages = await page.locator('[aria-label="Run stages"] button[aria-label]').evaluateAll((cards) => cards.map((c) => c.getAttribute('aria-label')))
-  if (stages.length !== 2 || !stages[0]?.startsWith('Generate, Generate: Succeeded') || !stages[1]?.startsWith('PR, ') || !stages.every((s) => s?.includes('· fake')))
-    throw new Error(`stage strip: ${JSON.stringify(stages)}`)
-  log('stage strip shows every step with its status and model')
+  // 3b. The step list: one row per step, in order, finished, naming the model each used.
+  const rows = await page.locator('.run-steps [data-step-id] > div > button').evaluateAll((found) => found.map((b) => ({ text: (b.textContent ?? '').replace(/\s+/g, ' '), height: Math.round(b.getBoundingClientRect().height) })))
+  if (rows.length !== 2 || !rows[0]?.text.includes('Generate') || !rows[1]?.text.includes('PR') || !rows.every((r) => r.text.includes('Succeeded') && r.text.includes('· fake')))
+    throw new Error(`step list: ${JSON.stringify(rows)}`)
+  log('the step list shows every step with its status and model')
 
-  // 3c. A step header is one line (title, badges and figures side by side) and the stage strip does not scroll sideways.
-  const lines = await page.evaluate(() => ({
-    headers: [...document.querySelectorAll('.run-steps [data-step-id] > div > button')].map((b) => Math.round(b.getBoundingClientRect().height)),
-    strip: (() => { const o = document.querySelector('.run__stages ol'); return o ? o.scrollWidth - o.clientWidth : 0 })()
-  }))
-  if (lines.headers.length === 0 || lines.headers.some((h) => h > 40) || lines.strip > 1) throw new Error(`one-line rows: ${JSON.stringify(lines)}`)
-  log('step headers fit on one line and the stage strip does not scroll')
+  // 3c. A step header is one line (title, badges and figures side by side) and the page does not scroll sideways.
+  const sideways = await page.evaluate(() => { const m = document.querySelector('main'); return m ? m.scrollWidth - m.clientWidth : 0 })
+  if (rows.some((r) => r.height > 40) || sideways > 1) throw new Error(`one-line rows: ${JSON.stringify({ rows, sideways })}`)
+  log('step headers fit on one line and nothing scrolls sideways')
 
-  // 4. Apply the proposed file through the UI (the stage card opens its step in the list).
-  await page.getByRole('button', { name: /^Generate, Generate: Succeeded/ }).click()
+  // 4. Apply the proposed file through the UI, with its step open.
+  const firstStep = page.locator('.run-steps [data-step-id] > div > button').first()
+  await firstStep.click()
   await sleep(400)
-  await shot('03b-expanded')
+  if ((await firstStep.getAttribute('aria-current')) !== 'true') throw new Error('a chosen step is not marked in the list')
+  await page.getByRole('region', { name: 'Step', exact: true }).getByText('src/greet.ts').first().waitFor({ timeout: 5000 })
+  await shot('03b-step-open')
+  const backToSteps = page.getByRole('button', { name: 'Back', exact: true })
+  if (await backToSteps.isVisible()) await backToSteps.click() // one pane at a time in a narrow window
   const apply = page.getByRole('button', { name: /apply/i }).first()
   await apply.click()
   const confirm = page.getByRole('button', { name: /^(apply|confirm|overwrite|create)/i }).last()
@@ -384,6 +398,14 @@ try {
   await waitFor('command approval', async () => (await api('runs.get', cmdRun))?.status === 'awaiting-approval')
   const pending = (await api('runs.get', cmdRun)).stepRuns.find((s) => s.status === 'awaiting-approval')
   if (pending.kind !== 'command' || pending.command !== 'echo from-the-shell && exit 3') throw new Error(`unexpected gate ${JSON.stringify(pending)}`)
+  // What waits is on Home and on its own page, where the whole command can be read before answering (ADR-0177).
+  const hashBefore = await page.evaluate(() => location.hash)
+  await page.evaluate(() => (location.hash = '#/'))
+  await page.getByRole('region', { name: 'Needs you' }).waitFor({ timeout: 5000 })
+  await page.evaluate(() => (location.hash = '#/needs-you'))
+  await page.getByRole('region', { name: 'Answer', exact: true }).getByText(pending.command).first().waitFor({ timeout: 5000 })
+  await shot('08b-needs-you')
+  await page.evaluate((hash) => (location.hash = hash), hashBefore)
   await api('runs.resolveApproval', cmdRun, pending.path, { action: 'approve' })
   const cmdDone = await finish(cmdRun)
   const t = cmdDone.stepRuns.find((s) => s.stepId === 't')
@@ -426,7 +448,7 @@ try {
     throw new Error(`device run: ${deviceDone.status} ${JSON.stringify(b)}`)
   const deviceEvents = await api('runs.events', deviceRun)
   if (!deviceEvents.some((e) => e.type === 'device.ready' && e.path === 'b')) throw new Error('no device.ready event')
-  await api('factories.delete', onBrowser.id) // the sidebar lists only the most recent factories; later UI steps look for older ones
+  await api('factories.delete', onBrowser.id)
   log('command step ran on a browser target')
 
   // 6c3. A device step (ADR-0036): half-filled or pointed at an emulator this machine does not have, it fails clearly and
@@ -566,7 +588,7 @@ try {
   const suggested = await api('factories.suggestCommands', withAccess.id)
   if (!Array.isArray(suggested) || !suggested.includes('git status') || suggested.some((c) => /[()*\n]/.test(c))) throw new Error(`suggestions: ${JSON.stringify(suggested)}`)
   await api('factories.save', { ...flaky, commandAccess: undefined, unattendedCommandAccess: undefined })
-  await api('factories.delete', accessImport.id) // keeps the sidebar's recent list as the later steps expect
+  await api('factories.delete', accessImport.id)
   log('command access: stored, not exported, reset on import, suggestions ok')
 
   // 6f2. Autonomy policy (ADR-0052) crosses the bridge: a partial one is filled and stored clamped to asking in the assisted
@@ -609,6 +631,28 @@ try {
   if ((await readFile(join(project, 'out', 'new.txt'), 'utf8')) !== 'staged text') throw new Error('applying a staged file used what the UI sent')
   await rm(join(project, 'out'), { recursive: true, force: true })
   log('acp files: staged, proposed, applied from the stored run')
+  // A long command (ADR-0034): shown whole, to its last line, and refused without asking when it is over the limit.
+  await api('providers.save', { ...claude, id: 'e2e-acp', name: 'E2E ACP', kind: 'acp', enabled: true, builtin: false, added: true, editArgs: [], modelFlag: undefined, command: process.execPath, args: [fakeAgent, 'long'], models: [], defaultModel: '', requiresKey: false })
+  const longFactory = await api('factories.save', { ...(await api('factories.get', acpFactory.id)), autonomy: undefined, commandAccess: { level: 'allowed', allowed: [], ask: [] } })
+  const { runId: longRun } = await api('runs.start', { factoryId: longFactory.id, input: 'x' })
+  const longStep = await waitFor('the long command', async () => (await api('runs.get', longRun))?.stepRuns.find((s) => s.pendingCommand))
+  const longText = longStep.pendingCommand.text
+  if (longText.length !== 20_000 || !longText.endsWith('\ngit push origin main')) throw new Error(`long command cut: ${longText.length} …${longText.slice(-30)}`)
+  await page.evaluate((id) => (location.hash = `#/history/${id}`), longRun)
+  const longShown = page.getByRole('region', { name: 'What it wants to do' })
+  await longShown.waitFor({ timeout: 5000 })
+  if (!(await longShown.innerText()).endsWith('\ngit push origin main')) throw new Error('the panel does not show the end of a long command')
+  await longShown.scrollIntoViewIfNeeded()
+  await page.getByText(/characters\. Scroll to read all of it/).scrollIntoViewIfNeeded()
+  await shot('08c-long-command')
+  const reach = await longShown.evaluate((el) => ((el.scrollTop = el.scrollHeight), { scrolls: el.scrollTop > 0, sideways: el.scrollWidth > el.clientWidth + 1 }))
+  if (!reach.scrolls || reach.sideways) throw new Error(`the end of a long command cannot be reached: ${JSON.stringify(reach)}`)
+  await api('runs.resolveApproval', longRun, longStep.path, { action: 'approve' })
+  const longDone = await finish(longRun)
+  if (longDone.status !== 'succeeded' || longDone.stepRuns[0]?.output !== '[20000:ao][20001:ro]') throw new Error(`long command run: ${longDone.status} ${longDone.stepRuns[0]?.output}`)
+  if (!(await api('runs.events', longRun)).some((e) => e.type === 'policy.decision' && e.ruleId === 'ask.too-long')) throw new Error('the refused command is not in the audit trail')
+  await page.evaluate(() => (location.hash = '#/factories'))
+  log('long command: shown whole in the panel, one over the limit refused without asking')
   // Shared agent sessions (ADR-0055): the second step continues the first one's conversation, and the choice is stored.
   await api('providers.save', { ...claude, id: 'e2e-acp', name: 'E2E ACP', kind: 'acp', enabled: true, builtin: false, added: true, editArgs: [], modelFlag: undefined, command: process.execPath, args: [fakeAgent, 'sess'], models: [], defaultModel: '', requiresKey: false })
   const sharedFactory = await api('factories.save', { ...(await api('factories.get', acpFactory.id)), autonomy: undefined, sessions: 'shared', steps: [llm('one', 'a'), llm('two', 'b')] })
@@ -659,7 +703,7 @@ try {
   const fromTpl = await api('factories.createFromTemplate', tpl.id, undefined, mainProject.id)
   if (fromTpl.trustCommands || fromTpl.schedule || fromTpl.templateId !== tpl.id) throw new Error(`template use kept trust or schedule: ${JSON.stringify(fromTpl)}`)
   if ((await api('templates.update', tpl.id, { name: 'Renamed' })).name !== 'Renamed') throw new Error('template rename')
-  await api('factories.delete', fromTpl.id) // keeps the sidebar's recent list as the later steps expect
+  await api('factories.delete', fromTpl.id)
   await api('templates.delete', tpl.id)
   if ((await api('templates.list')).some((t) => t.id === tpl.id)) throw new Error('template not deleted')
   log('custom template saved, used untrusted, renamed and deleted')
@@ -745,7 +789,7 @@ try {
   log('levels: a level of your own and a built-in preset’s models decide a run, stay out of exports, and show in Settings → Models')
   await api('settings.set', { savedPresets: undefined })
   await api('settings.set', { providerTierModels: undefined })
-  await api('factories.delete', strategic.id) // keeps the sidebar's recent list as the later steps expect
+  await api('factories.delete', strategic.id)
   log('model strategy: provider tier tables, factory tier rows, single model, frozen on the run, shown in the UI')
 
   // 6f2f. Tiers (ADR-0037): a step's tier picks the model through the provider's tier table, a loop escalates its later passes to
@@ -771,7 +815,7 @@ try {
   await api('planner.suggestTiers', { steps: [{ id: 'x', title: 'x', kind: 'not-a-kind', prompt: '' }] }).catch(() => (refused = true))
   if (!refused) throw new Error('suggestTiers accepted a malformed request')
   await api('settings.set', { providerTierModels: undefined })
-  await api('factories.delete', tiered.id) // keeps the sidebar's recent list as the later steps expect
+  await api('factories.delete', tiered.id)
   log('tiers: step tier and loop escalation picked through the provider tier table, frozen on the run, steps rated over the bridge')
 
   // 6f2c. Projects (ADR-0043): a saved project's folder and files reach the factories in it, what a factory changes stays on
@@ -878,19 +922,17 @@ try {
   await page.evaluate(() => (location.hash = '#/factories'))
   await page.reload()
   await page.waitForLoadState('domcontentloaded')
-  const treeProject = page.locator('.ptree__project', { hasText: 'E2E project' }).first()
-  await treeProject.waitFor({ timeout: 5000 }).catch(async (e) => {
-    throw new Error(`${e.message}\nsidebar: ${await page.locator('aside').first().innerText().catch((x) => String(x))}\nprojects: ${JSON.stringify((await api('projects.list')).map((p) => p.name))}`)
-  })
-  await page.getByRole('list', { name: 'Factories in E2E project' }).getByText('E2E tidy').waitFor({ timeout: 5000 })
-  await shot('09d-project-tree')
+  await page.getByRole('switch', { name: 'Group by project' }).click()
+  await page.getByRole('region', { name: 'E2E project' }).getByText('E2E tidy').waitFor({ timeout: 5000 })
+  await page.getByRole('switch', { name: 'Group by project' }).click()
+  await shot('09d-factories-by-project')
   // Home (ADR-0082, ADR-0087): the app opens on a conversation; a sentence becomes a draft to review, and nothing exists until Create.
   const homeDefault = (await api('settings.get')).defaultProviderId
   await api('settings.set', { defaultProviderId: 'ollama' })
   await page.evaluate(() => (location.hash = '#/'))
   const homeTask = page.getByRole('textbox', { name: /Describe what the factory should do/ })
   await homeTask.waitFor({ timeout: 10000 })
-  await page.getByRole('region', { name: 'Needs you' }).waitFor({ timeout: 5000 })
+  if ((await page.getByRole('region', { name: 'Needs you' }).count()) !== 0) throw new Error('Home says something needs you when nothing waits')
   const beforeHome = (await api('factories.list')).length
   await homeTask.fill('Add retry with backoff to the sync client')
   await page.getByRole('button', { name: 'Send message' }).click()
@@ -901,7 +943,7 @@ try {
   await page.waitForURL(/#\/factory\/.+\/steps/, { timeout: 10000 })
   const fromHome = (await api('factories.list')).find((f) => f.task === 'Add retry with backoff to the sync client')
   if (!fromHome || fromHome.steps.length === 0 || !fromHome.projectId || (await api('factories.list')).length !== beforeHome + 1) throw new Error(`factory from Home: ${JSON.stringify(fromHome)}`)
-  await api('factories.delete', fromHome.id) // the sidebar lists only the most recent factories; later UI steps look for older ones
+  await api('factories.delete', fromHome.id)
   await api('settings.set', { defaultProviderId: homeDefault })
   // The Factories board: tabs by state, the project filter and grouping.
   await page.evaluate(() => (location.hash = '#/factories'))
@@ -910,16 +952,15 @@ try {
   await page.getByRole('region', { name: 'E2E project' }).waitFor({ timeout: 5000 })
   await page.getByRole('switch', { name: 'Group by project' }).click()
   log('home conversation drafts a factory and creates it only on Create; the board has its tabs and grouping')
-  // Cmd-click picks several factories in the sidebar; the right-click menu archives them together and they come back from the bridge.
-  const tidyRow = page.getByRole('list', { name: 'Factories in E2E project' }).getByRole('link', { name: 'E2E tidy' })
-  const inTidyRow = page.getByRole('list', { name: 'Factories in E2E project' }).getByRole('link', { name: 'E2E in project' })
-  await tidyRow.click({ modifiers: ['Meta'] })
-  await inTidyRow.click({ modifiers: ['Meta'] })
-  await tidyRow.click({ button: 'right' })
-  await page.getByRole('menuitem', { name: 'Archive 2 factories' }).click()
+  // Select ticks several factories; the bar archives them together and they come back from the bridge.
+  await page.getByRole('button', { name: 'Select', exact: true }).click()
+  await page.getByRole('combobox', { name: 'Project' }).selectOption(tidyProject.id)
+  await page.getByRole('checkbox', { name: /E2E tidy/ }).click()
+  await page.getByRole('checkbox', { name: /E2E in project/ }).click()
+  await page.getByRole('button', { name: 'Archive 2 factories' }).click()
   // exact: the toast stack also keeps a screen-reader copy of the message, with its hint appended (kit 0.7)
   await page.getByText('2 factories archived', { exact: true }).waitFor({ timeout: 5000 })
-  for (const f of [tidy, inTidy]) if (!(await api('factories.get', f.id)).archivedAt) throw new Error(`${f.name} was not archived from the sidebar selection`)
+  for (const f of [tidy, inTidy]) if (!(await api('factories.get', f.id)).archivedAt) throw new Error(`${f.name} was not archived from the selection`)
   for (const f of [tidy, inTidy]) await api('factories.archive', f.id, false)
   await api('factories.archive', tidy.id, true)
   const archivedRefusal = await api('runs.start', { factoryId: tidy.id, input: 'x' }).then(() => 'started', (e) => String(e?.message ?? e))
@@ -966,7 +1007,7 @@ try {
   log('daily limits: today per provider, forecast warning on the Task tab, refusal at the limit')
 
   // 6f3c. Allowance (ADR-0069): a Claude CLI that prints stream-json (a transcript captured from the real one) reports its
-  // 5-hour and weekly windows and real token counts; they come back over the bridge and show in Settings → Providers.
+  // 5-hour and weekly windows and real token counts; they come back over the bridge and show on the Usage page.
   const fakeClaude = join(userData, 'claude')
   // The captured transcript has fixed reset times, which pass: a window whose reset is behind us is stale and reads as 0%. The
   // copy the fake CLI prints moves them to the same distance ahead of now (2 h for the 5-hour window, 4 days for the weekly one).
@@ -989,13 +1030,17 @@ try {
   const near = (value, expected) => typeof value === 'number' && Math.abs(value - expected) < 1e-6
   if (allowance?.billing !== 'subscription' || !near(windowsOf['five-hour']?.usedFraction, 0.16) || !near(windowsOf.weekly?.usedFraction, 0.12) || !windowsOf.weekly?.resetsAt)
     throw new Error(`allowance: ${JSON.stringify(allowance)}`)
-  await page.evaluate(() => (location.hash = '#/settings/providers'))
+  await page.evaluate(() => (location.hash = '#/usage'))
   await page.getByText('5-hour window').first().waitFor({ timeout: 5000 })
   await page.getByText('16% used').first().waitFor({ timeout: 5000 })
+  // The provider was switched on behind the page's back (over the bridge), so the list is read again before its row is checked.
+  await page.evaluate(() => (location.hash = '#/settings/providers'))
+  await page.reload()
+  await page.getByRole('button', { name: /^Claude.*5-hour window.*16% used/ }).waitFor({ timeout: 10000 })
   await shot('09d-allowance')
   await api('factories.delete', subscribed.id)
   await api('providers.save', { ...claudePlain, enabled: false })
-  log('allowance: the Claude CLI’s 5-hour and weekly windows and real usage came over the bridge and show in Settings')
+  log('allowance: the Claude CLI’s 5-hour and weekly windows and real usage came over the bridge and show on Usage')
 
   // 6f4. Shipped providers are added, not always listed (ADR-0029): Codex is offered until added, and goes back when removed.
   const codexBefore = (await api('providers.list')).find((p) => p.id === 'codex-cli')
@@ -1278,6 +1323,7 @@ try {
     const githubSwitch = page.getByRole('switch', { name: /Use GitHub/ })
     await githubSwitch.waitFor({ timeout: 10000 })
     if (!(await githubSwitch.isChecked())) throw new Error('the GitHub switch does not reflect the saved settings')
+    await page.getByRole('button', { name: /^GitHub/ }).click()
     await page.getByText(/Connected as|Token stored/).first().waitFor({ timeout: 10000 }).catch(() => {})
     await shot('11-integrations')
     log('Work inbox and Integrations settings render against the real bridge')
@@ -1387,13 +1433,72 @@ try {
     prGithub.close()
   }
 
+  // 7. Leaving a project with unsaved changes asks; Cancel keeps the page and what was typed, Discard changes goes on.
+  const unsavedIn = (await api('projects.list'))[0]
+  await page.evaluate((id) => (location.hash = `#/projects/${id}/settings`), unsavedIn.id)
+  const unsavedName = page.getByLabel('Name', { exact: true })
+  await unsavedName.fill('Not saved yet')
+  await page.evaluate(() => (location.hash = '#/history'))
+  const leaveQuestion = page.getByRole('dialog').or(page.getByRole('alertdialog')).filter({ hasText: 'Save your changes to' })
+  await leaveQuestion.getByRole('button', { name: 'Cancel' }).click({ timeout: 5000 })
+  if ((await unsavedName.inputValue()) !== 'Not saved yet') throw new Error('Cancel lost the unsaved change')
+  await page.evaluate(() => (location.hash = '#/history'))
+  await leaveQuestion.getByRole('button', { name: 'Discard changes' }).click({ timeout: 5000 })
+  await page.waitForURL(/#\/history/, { timeout: 5000 })
+  if ((await api('projects.get', unsavedIn.id)).name !== unsavedIn.name) throw new Error('discarded changes were saved')
+  log('leaving a project with unsaved changes asks first')
+
+  // 8. So does closing the window or quitting (ADR-0179), before anything is stopped: Cancel leaves a run going, Discard changes exits.
+  const goOn = join(userData, 'go-on')
+  const begun = join(userData, 'begun')
+  const waitingFactory = await saveFactory('E2E waits for a file', [
+    { id: 'wait', title: 'Wait', kind: 'command', prompt: '', system: '', gate: 'none', remember: false, disabled: false, command: `: > '${begun}'; while [ ! -e '${goOn}' ]; do sleep 0.1; done; echo went on` }
+  ], { trustCommands: true })
+  const { runId: keptRun } = await api('runs.start', { factoryId: waitingFactory.id, input: 'x' })
+  await waitFor('the command to start', async () => existsSync(begun))
+  const questionsAsked = () => app.evaluate(() => globalThis.leave.asked)
+  if ((await questionsAsked()).length) throw new Error('something asked about unsaved changes already')
+  await app.evaluate(() => void (globalThis.leave.response = 1)) // Cancel
+  const dirtyPages = [
+    ['a project', async () => {
+      await page.evaluate((id) => (location.hash = `#/projects/${id}/settings`), unsavedIn.id)
+      await unsavedName.fill('Not saved yet')
+    }, () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())],
+    ['a memory note', async () => {
+      await page.evaluate(() => (location.hash = '#/memory'))
+      await leaveQuestion.getByRole('button', { name: 'Discard changes' }).click({ timeout: 5000 })
+      await page.getByRole('button', { name: /New note|Add note|Write a note/ }).first().click()
+      await page.getByLabel('Note', { exact: true }).fill('Not saved yet')
+    }, () => app.evaluate(({ app: electronApp }) => electronApp.quit())]
+  ]
+  for (const [index, [what, makeDirty, leave]] of dirtyPages.entries()) {
+    await makeDirty()
+    await sleep(200) // the page tells the app
+    await leave()
+    const questions = await waitFor(`the question about ${what}`, async () => ((await questionsAsked()).length > index ? questionsAsked() : null))
+    if (questions.length !== index + 1 || !questions[index].detail.includes(`You changed ${what} and`)) throw new Error(`the question about ${what}: ${JSON.stringify(questions)}`)
+    await sleep(500) // long enough for a shutdown to have reached the run
+    const still = await api('runs.get', keptRun)
+    if (still.status !== 'running') throw new Error(`Cancel did not keep the run: ${still.status} ${still.error}`)
+  }
+  if ((await page.getByLabel('Note', { exact: true }).inputValue()) !== 'Not saved yet') throw new Error('Cancel lost the note')
+  await writeFile(goOn, '')
+  const afterCancel = await finish(keptRun)
+  if (afterCancel.status !== 'succeeded' || !afterCancel.stepRuns[0].output.includes('went on')) throw new Error(`the run after Cancel: ${afterCancel.status} ${afterCancel.error}`)
+  log('closing and quitting with unsaved changes ask first; Cancel keeps the run going')
+
   if (errors.length) throw new Error(`renderer errors:\n${errors.join('\n')}`)
+  await app.evaluate(() => void (globalThis.leave.response = 0)) // Discard changes
+  const exited = new Promise((resolve) => app.process().once('exit', resolve))
+  await app.evaluate(({ app: electronApp }) => electronApp.quit()).catch(() => undefined)
+  if ((await Promise.race([exited, sleep(15000).then(() => 'still open')])) === 'still open') throw new Error('Discard changes did not quit the app')
+  log('Discard changes quits')
   log('E2E OK')
 } catch (error) {
   await shot('failure').catch(() => {})
   console.error(error)
   process.exitCode = 1
 } finally {
-  await app.close()
+  await app.close().catch(() => undefined) // it has quit already when everything passed
   model.close()
 }

@@ -1,64 +1,62 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useRunDrafts } from './runDraft'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Run, StepRun } from '@shared/domain'
-import { api } from '@/api'
-import { Badge, StatusPill } from '@/components/Badge'
 import { Button } from '@/components/Button'
-import { CostLabel } from '@/components/CostLabel'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
+import { Segmented } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
-import { Link } from '@/components/Link'
-import { workItemLabel } from '@shared/work'
+import { PageHeader } from '@/components/PageHeader'
 import { SkeletonBlock } from '@/components/Skeleton'
-import { budgetProgress } from '@/lib/budget'
-import { effectiveRunBudget } from '@shared/spend'
-import { errorMessage } from '@/lib/errors'
-import { formatDateTime, formatDuration, formatUsage } from '@/lib/format'
+import { SplitView } from '@/components/SplitView'
 import { useNow } from '@/lib/hooks'
-import { isActiveStatus, totalUsage, type ApprovalGate } from '@/lib/runReducer'
-import { describeResumePoint, resumePoint } from '@shared/resume-helpers'
-import { canResume, isBudgetExceeded, modelLabelsUsed, runDurationMs, triggerBadge } from '@/lib/runs'
+import { navigate } from '@/lib/router'
+import { isActiveStatus, type ApprovalGate } from '@/lib/runReducer'
+import { canResume } from '@/lib/runs'
 import { buildStages } from '@/lib/stages'
 import { buildTimeline, flattenTimeline } from '@/lib/timeline'
 import { useCatalog } from '@/state/catalog'
 import { openRun, useLiveRun } from '@/state/runs'
-import { confirm } from '@/state/confirm'
-import { toast } from '@/state/toasts'
-import { navigate } from '@/lib/router'
-import { BudgetMeter } from './BudgetMeter'
-import { ArtifactsPanel, type ArtifactsSummary } from './ArtifactsPanel'
-import { PushFixPanel } from './PushFixPanel'
-import { SaveMemoryDialog } from './SaveMemoryDialog'
-import { PublishScopeProvider, SendToMenu } from './publish'
-import { StageStrip } from './StageStrip'
-import { WaterfallPanel } from './WaterfallPanel'
-import { FailuresPanel } from './FailuresPanel'
+import { AuditTrail } from '../history/AuditTrail'
+import { ArtifactsPanel } from './ArtifactsPanel'
+import { FailureCard } from './FailureCard'
 import { FollowUpsPanel } from './FollowUpsPanel'
-import { ScoresPanel } from './ScoresPanel'
-import { CompareDialog } from './CompareDialog'
-import { ComparePanel } from './ComparePanel'
-import { RunSteps } from './RunSteps'
+import { GatePanel } from './GatePanel'
+import { PublishScopeProvider } from './publish'
+import { PushFixPanel } from './PushFixPanel'
+import { RunDetails } from './RunDetails'
+import { HISTORY, RunFacts, RunHeader } from './RunHeader'
+import { modelOfLine, RunSteps } from './RunSteps'
+import { followedStep, gateCanStop, stepLines, waitingSteps } from './runView'
+import { SaveMemoryDialog } from './SaveMemoryDialog'
+import { StepPane } from './StepPane'
+import { WaterfallPanel } from './WaterfallPanel'
 import './runs.css'
-import { Collapse, Disclosure } from 'aifactory-ui'
-import { Callout } from '@/components/Callout'
 
 interface Props {
   runId: string
-  /** Where a re-run should open: the factory's Task tab or History. */
+  /** Where another run opens from here: the factory's Task tab or History. */
   origin: 'factory' | 'history'
-  /** A step path (or `input`) to open and scroll to, e.g. from a search hit. */
+  /** A step path (or `input`) to show, e.g. from a search hit. */
   focusPath?: string
 }
+
+type View = 'steps' | 'timeline' | 'details' | 'log'
+const VIEWS: readonly { value: View; label: string }[] = [
+  { value: 'steps', label: 'Steps' },
+  { value: 'timeline', label: 'Timeline' },
+  { value: 'details', label: 'Details' },
+  { value: 'log', label: 'Full log' }
+]
 
 function RunBody({ run, gates, origin, focusPath }: { run: Run; gates: Record<string, ApprovalGate>; origin: Props['origin']; focusPath?: string }) {
   const active = isActiveStatus(run.status)
   const now = useNow(active)
-  const [toggled, setToggled] = useState<Record<string, boolean>>({})
+  // The step the person chose. Until then the pane follows the run.
+  const [picked, setPicked] = useState<string>()
+  // A comparison run was started to be compared, so its table is there at once.
+  const [view, setView] = useState<View>(run.comparedWith ? 'details' : 'steps')
   const [memoryStep, setMemoryStep] = useState<StepRun | null>(null)
-  const [busy, setBusy] = useState<'cancel' | 'rerun' | 'resume' | 'export'>()
-  const [comparing, setComparing] = useState(false)
-  const [showInput, setShowInput] = useState(false)
-  const [proposed, setProposed] = useState<ArtifactsSummary>({ files: 0, pending: 0 })
+  const [showTask, setShowTask] = useState(false)
+  const nowRef = useRef<HTMLElement>(null)
   const currentFactory = useCatalog((s) => s.factories.data.find((f) => f.id === run.factoryId))
 
   const timeline = useMemo(() => buildTimeline(run), [run])
@@ -69,289 +67,131 @@ function RunBody({ run, gates, origin, focusPath }: { run: Run; gates: Record<st
     () => buildStages(run, timeline, now, { providers, ...(defaultProviderId ? { defaultProviderId } : {}) }),
     [run, timeline, now, providers, defaultProviderId]
   )
-  const lastSucceeded = run.status === 'succeeded' ? [...flat].reverse().find((s) => s.status === 'succeeded')?.path : undefined
-  const awaiting = flat.filter((s) => s.status === 'awaiting-approval').length
-  const usage = totalUsage(run)
-  const models = modelLabelsUsed(run)
-  const trigger = triggerBadge(run.trigger)
-  // The factory budget, lowered by the daily limit for all providers the run froze at start (ADR-0058).
-  const budget = budgetProgress(effectiveRunBudget(run.factory.budget, run.dailyLimits), usage)
-  const budgetFailed = isBudgetExceeded(run)
-  // Re-run and Resume replay the factory as it was when this run started. Say so when it has been edited since.
+  const waiting = active ? waitingSteps(flat, gates) : []
+  const pullRequest = active ? undefined : flat.find((s) => s.pullRequest?.result)?.pullRequest?.result
+  // A run keeps the factory as it was when it started. Say so when it has been edited since.
   const designChanged = !!currentFactory && JSON.stringify([currentFactory.steps, currentFactory.budget]) !== JSON.stringify([run.factory.steps, run.factory.budget])
-  const firstWaiting = flat.find((s) => s.status === 'awaiting-approval')?.path
   const openAt = (runId: string): void => {
     if (origin === 'history') navigate({ page: 'history', runId })
     else openRun(run.factoryId, runId)
   }
 
-  // Open a step in the timeline and bring it into view once (from a search hit or a stage card).
-  const reveal = useCallback((path: string): (() => void) => {
-    setToggled((t) => ({ ...t, [path]: true }))
-    const id = window.requestAnimationFrame(() => {
-      const el = [...document.querySelectorAll<HTMLElement>('[data-step-id]')].find((e) => e.dataset.stepId === path)
-      el?.scrollIntoView({ block: 'start', behavior: 'smooth' })
-      el?.classList.add('is-flash')
-      window.setTimeout(() => el?.classList.remove('is-flash'), 1800)
-    })
-    return () => window.cancelAnimationFrame(id)
-  }, [])
+  const followed = followedStep(flat, run.status)
+  const lines = useMemo(() => stepLines(timeline), [timeline])
+  const chosen = lines.find((l) => l.node.stepRun.path === picked)
+  const line = chosen ?? lines.find((l) => l.node.stepRun.path === followed)
+  const shown = line?.node.stepRun.path
 
-  // Jump to a step from a search hit; `input` reveals the task instead.
+  // A search hit: choose its step and bring its row into view once.
   useEffect(() => {
     if (!focusPath) return
     if (focusPath === 'input') {
-      setShowInput(true)
+      setShowTask(true)
       return
     }
-    return reveal(focusPath)
-  }, [focusPath, reveal])
+    setView('steps')
+    setPicked(focusPath)
+    const id = window.requestAnimationFrame(() => {
+      const row = [...document.querySelectorAll<HTMLElement>('[data-step-id]')].find((e) => e.dataset.stepId === focusPath)
+      row?.scrollIntoView({ block: 'nearest' })
+    })
+    return () => window.cancelAnimationFrame(id)
+  }, [focusPath])
 
-  const isOpen = (step: StepRun): boolean =>
-    toggled[step.path] ??
-    (step.status === 'running' || step.status === 'awaiting-approval' || step.status === 'failed' || step.path === lastSucceeded)
-
-  const guard = async (kind: NonNullable<typeof busy>, task: () => Promise<void>, failure: string): Promise<void> => {
-    setBusy(kind)
-    try {
-      await task()
-    } catch (error) {
-      toast.error(failure, errorMessage(error))
-    } finally {
-      setBusy(undefined)
-    }
-  }
+  const goToWaiting = useCallback(() => {
+    // Where one pane fits, the question is behind the step: let go of the step first.
+    setPicked(undefined)
+    window.requestAnimationFrame(() => {
+      nowRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+      nowRef.current?.focus({ preventScroll: true })
+    })
+  }, [])
 
   return (
     <PublishScopeProvider runId={run.id} origin={run.origin} ready={!active && run.stepRuns.some((s) => s.status === 'succeeded' && s.output.trim() !== '')}>
-    <div className="run" data-run-busy={active ? 'true' : undefined}>
-      <header className="run__header">
-        <div className="run__title-row">
-          <h2 className="run__title truncate">{run.factoryName}</h2>
-          <StatusPill status={run.status} />
-          {trigger ? <Badge icon={trigger.icon} tone="info" title={`Started by: ${trigger.label.toLowerCase()}`}>{trigger.label}</Badge> : null}
-          {run.origin && !run.origin.url ? (
-            <span className="run__origin" title={`Started from ${run.origin.title}`}>
-              <Icon name="file" size={12} />
-              <span className="truncate">{workItemLabel(run.origin.ref)} · {run.origin.title}</span>
-            </span>
-          ) : null}
-          {run.origin?.url ? (
-            <a className="run__origin" href={run.origin.url} target="_blank" rel="noreferrer noopener" title={`Started from ${run.origin.title}. Opens in your browser.`}>
-              <Icon name={run.origin.ref.source === 'github' ? 'branch' : 'file'} size={12} />
-              <span className="truncate">{workItemLabel(run.origin.ref)} · {run.origin.title}</span>
-              <Icon name="external" size={11} />
-            </a>
-          ) : null}
-          <span className="spacer" />
-          {active ? (
-            <Button
-              variant="danger"
-              icon="stop"
-              loading={busy === 'cancel'}
-              onClick={async () => {
-                // Stopping a run that has already cost money loses the step in flight, so ask first.
-                if ((usage.costUsd ?? 0) > 0 || runDurationMs(run, now) > 60_000) {
-                  const ok = await confirm({
-                    title: 'Cancel this run?',
-                    message: 'The step that is running now is stopped and its work is lost. Steps that already finished are kept, and you can resume the run later.',
-                    confirmLabel: 'Cancel run',
-                    danger: true
-                  })
-                  if (!ok) return
-                }
-                void guard('cancel', () => api.runs.cancel(run.id), 'Could not cancel')
-              }}
-            >
-              Cancel run
-            </Button>
-          ) : (
-            <>
-              <Button
-                icon="download"
-                loading={busy === 'export'}
-                onClick={() =>
-                  void guard(
-                    'export',
-                    async () => {
-                      const path = await api.runs.exportToFile(run.id)
-                      if (path) toast.success('Audit exported', path)
-                    },
-                    'Export failed'
-                  )
-                }
-              >
-                Export audit
-              </Button>
-              <SendToMenu variant="secondary" />
-              {run.baseCommit ? (
-                <Button icon="layers" onClick={() => setComparing(true)} title="Run the same task with another model preset, at the same commit">
-                  Compare…
-                </Button>
-              ) : null}
-              <Button
-                icon="refresh"
-                loading={busy === 'rerun'}
-                disabled={busy === 'resume'}
-                onClick={() =>
-                  void guard(
-                    'rerun',
-                    async () => {
-                      const { runId } = await api.runs.rerun(run.id)
-                      openAt(runId)
-                    },
-                    'Could not re-run'
-                  )
-                }
-              >
-                {designChanged ? 'Re-run this version' : 'Re-run'}
-              </Button>
-              {designChanged ? (
-                <Button
-                  variant={canResume(run) ? 'secondary' : 'primary'}
-                  icon="play"
-                  onClick={() => {
-                    // Not a run yet: the task goes back into the Task tab so the edited design can be checked before it is paid for.
-                    useRunDrafts.getState().patch(run.factoryId, { input: run.input })
-                    navigate({ page: 'factory', id: run.factoryId, tab: 'task' })
-                  }}
-                >
-                  Run with current design
-                </Button>
-              ) : null}
-              {canResume(run) ? (
-                <Button
-                  variant="primary"
-                  icon="skip"
-                  loading={busy === 'resume'}
-                  disabled={busy === 'rerun'}
-                  onClick={() =>
-                    void guard(
-                      'resume',
-                      async () => {
-                        const { runId } = await api.runs.resume(run.id)
-                        openAt(runId)
-                      },
-                      'Could not resume'
-                    )
-                  }
-                >
-                  {describeResumePoint(resumePoint(run.factory.steps, run.stepRuns))}{designChanged ? ' (this version)' : ''}
-                </Button>
-              ) : null}
-            </>
-          )}
-        </div>
-        {!active && canResume(run) ? (
-          <p className="run__hint">
-            <strong>Resume</strong> keeps the steps that already finished and continues from the first unfinished one. A loop that ran out of rounds goes on at the next round and gets its full number of rounds again, and you can resume as often as you like. <strong>Re-run</strong> starts over from the first step with the same task.
-          </p>
-        ) : null}
-        {!active && designChanged ? (
-          <Callout tone="warning" role="status" icon={<Icon name="alert" size={16} />} title="This factory was edited after this run started">
-Resume and Re-run use the version this run had; <strong>Run with current design</strong> puts the task back in the Task tab for the edited one.
-            
-</Callout>
-        ) : null}
-        {run.resumedFrom ? (
-          <Callout tone="info" role="status" icon={<Icon name="skip" size={16} />} title="Resumed run">
-Continues{' '}
-              <Link to={origin === 'history' ? { page: 'history', runId: run.resumedFrom } : { page: 'factory', id: run.factoryId, tab: 'task', runId: run.resumedFrom }}>the original run</Link>
-              ; steps that had already finished were reused.
-            
-</Callout>
-        ) : null}
-        <dl className="run__stats">
-          <div><dt>Started</dt><dd>{formatDateTime(run.startedAt)}</dd></div>
-          <div><dt>Duration</dt><dd className="mono">{formatDuration(runDurationMs(run, now))}</dd></div>
-          <div><dt>Tokens</dt><dd className="mono">{formatUsage(usage)}</dd></div>
-          <div><dt>Cost</dt><dd className="mono"><CostLabel usage={usage} fallback="—" /></dd></div>
-          <div>
-            <dt>Models</dt>
-            <dd>{models.length > 0 ? models.map((m) => <Badge key={m} icon="sparkles">{m}</Badge>) : <span className="faint">–</span>}</dd>
-          </div>
-          {budget ? (
-            <div className="run__budget">
-              <dt>Budget</dt>
-              <dd><BudgetMeter progress={budget} /></dd>
-            </div>
-          ) : null}
-        </dl>
-        <Disclosure open={showInput} onOpenChange={setShowInput} summary={showInput ? 'Hide task' : 'Show task'}>
-          <pre className="run__input">{run.input || '(empty task)'}</pre>
-        </Disclosure>
-      </header>
-
-      <StageStrip stages={stages} onSelect={(path) => void reveal(path)} />
-      <WaterfallPanel run={run} active={active} onSelect={(path) => void reveal(path)} />
-
-      {run.error ? (
-        <Callout
-          tone={run.status === 'failed' ? 'danger' : 'warning'}
-          role="alert"
-          icon={<Icon name={run.status === 'failed' ? 'errorCircle' : 'ban'} size={16} />}
-          title={budgetFailed ? 'Budget exceeded' : `Run ${run.status === 'cancelled' ? 'cancelled' : 'failed'}`}
+      <div className="run" data-run-busy={active ? 'true' : undefined}>
+        <RunHeader run={run} origin={origin} active={active} designChanged={designChanged} canStop={waiting.length === 0 || waiting.some((w) => !gateCanStop(w.gate))} onOpenRun={openAt} />
+        <SplitView
+          name="run"
+          detailLabel="Step"
+          initial={44}
+          // Only a step the person chose takes the place of the list where one pane fits; the followed one goes under it.
+          {...(chosen ? { onBack: () => setPicked(undefined) } : {})}
+          detail={
+            line ? (
+              <StepPane
+                key={shown}
+                node={line.node}
+                runId={run.id}
+                now={now}
+                expectedModel={modelOfLine(line, stages.find((s) => s.path === line.topPath))}
+                onFollow={chosen && active && followed !== picked && flat.some((s) => s.path === followed && s.status === 'running') ? () => setPicked(undefined) : undefined}
+                onSaveToMemory={setMemoryStep}
+                onGoToWaiting={goToWaiting}
+              />
+            ) : null
+          }
         >
-          {budgetFailed ? run.error.replace(/^budget exceeded:?\s*/i, '') : run.error}
-          {budgetFailed ? <p className="faint">The run stopped to keep spending under the factory budget, or under a daily limit, which no run budget can go above. Resume keeps this run's factory budget, so raising it on the Safety and budget tab only helps a new run: use Run with current design.</p> : null}
-        </Callout>
-      ) : null}
-      {awaiting > 0 ? (
-        <Callout tone="warning" role="status" icon={<Icon name="pause" size={16} />} title="Waiting for you" action={<>{firstWaiting ? <Button size="sm" onClick={() => void reveal(firstWaiting)}>Go to it</Button> : null}</>}>
-{awaiting === 1 ? 'One step is' : `${awaiting} steps are`} paused at an approval gate. The run continues once you decide.
-          
-</Callout>
-      ) : null}
+          <div className="pane__scroll">
+            <RunFacts run={run} origin={origin} now={now} showTask={showTask} onShowTask={setShowTask} />
 
-      {!active && run.status === 'succeeded' && proposed.pending > 0 ? (
-        <Callout tone="info" role="status" icon={<Icon name="file" size={16} />} title="Nothing has been changed in your project yet" action={<Button size="sm" onClick={() => document.getElementById('proposed-files')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>Review proposed files</Button>}>
-{proposed.pending === 1 ? 'One file was proposed' : `${proposed.pending} files were proposed`} and not applied. Review them, then apply what you want.
-          
-</Callout>
-      ) : null}
+            {waiting.length > 0 ? (
+              <section className="run-card run-card--waiting" aria-label="Waiting for you" ref={nowRef} tabIndex={-1}>
+                {waiting.length > 1 ? <p className="run-card__count">{waiting.length} steps wait for your answer</p> : null}
+                {waiting.map(({ step, gate }) => (
+                  <div key={step.path} className="run-card__gate">
+                    <p className="run-card__step">Step: {step.title}</p>
+                    <GatePanel runId={run.id} step={step} gate={gate} projectPath={run.factory.context.projectPath} />
+                  </div>
+                ))}
+              </section>
+            ) : null}
+            {canResume(run) ? <FailureCard run={run} designChanged={designChanged} onOpenRun={openAt} /> : null}
+            {pullRequest ? (
+              <section className="run-card run-card--line" aria-label="Pull request">
+                <Icon name="branch" size={16} />
+                <strong>Pull request #{pullRequest.number} {pullRequest.existing ? 'has the new commits' : 'is open'}</strong>
+                <span className="spacer" />
+                <Button icon="external" onClick={() => void window.open(pullRequest.url, '_blank', 'noopener,noreferrer')}>Open on GitHub</Button>
+              </section>
+            ) : null}
+            {/* One place in the tree whatever the run's state: what was applied is remembered here. */}
+            <ArtifactsPanel run={run} active={active} folded={active || canResume(run) || !!pullRequest} primary={origin === 'history' && run.status === 'succeeded' && !pullRequest} />
+            <PushFixPanel run={run} />
 
-      <RunSteps
-        timeline={timeline}
-        runId={run.id}
-        projectPath={run.factory.context.projectPath}
-        gates={gates}
-        now={now}
-        isOpen={isOpen}
-        onToggle={(step, open) => setToggled((t) => ({ ...t, [step.path]: open }))}
-        onSaveToMemory={setMemoryStep}
-        defaultModel={models.length === 1 ? models[0] : undefined}
-      />
+            <div className="run-views">
+              <Segmented<View> size="sm" label="Show" value={view} options={VIEWS} onChange={setView} />
+            </div>
+            {view === 'steps' ? <RunSteps timeline={timeline} stages={stages} now={now} selected={shown} onSelect={setPicked} /> : null}
+            {view === 'timeline' ? <WaterfallPanel run={run} active={active} onSelect={setPicked} /> : null}
+            {view === 'details' ? <RunDetails run={run} onOpenRun={openAt} /> : null}
+            {view === 'log' ? <div className="run-view"><AuditTrail runId={run.id} refreshKey={`${run.status}:${run.stepRuns.length}`} /></div> : null}
 
-      <FailuresPanel run={run} onOpenRun={openAt} />
-      <FollowUpsPanel run={run} />
-      <ScoresPanel run={run} />
-      <ComparePanel run={run} onOpenRun={openAt} />
-      {run.baseCommit && !active ? (
-        <CompareDialog
-          run={run}
-          open={comparing}
-          onClose={() => setComparing(false)}
-          onStarted={(runId) => {
-            setComparing(false)
-            openAt(runId)
-          }}
-        />
-      ) : null}
-      <ArtifactsPanel run={run} onSummary={setProposed} />
-      <PushFixPanel run={run} />
-      <SaveMemoryDialog run={run} step={memoryStep} onClose={() => setMemoryStep(null)} />
-    </div>
+            <FollowUpsPanel run={run} />
+          </div>
+        </SplitView>
+        <SaveMemoryDialog run={run} step={memoryStep} onClose={() => setMemoryStep(null)} />
+      </div>
     </PublishScopeProvider>
   )
 }
 
-/** Live (or historical) view of one run, rebuilt from the event-driven store. */
+/** One run, live or from history: what needs an answer or an action first, then its steps, and the chosen step beside them (ADR-0177). */
 export function RunConsole({ runId, origin, focusPath }: Props) {
   const { live, load, retry } = useLiveRun(runId)
   if (live) return <RunBody run={live.run} gates={live.gates} origin={origin} focusPath={focusPath} />
-  if (load?.status === 'error') return <ErrorState title="Could not load this run" message={load.message} onRetry={retry} />
-  if (load?.status === 'missing') {
-    return <EmptyState icon="history" title="Run not found" description="It may have been deleted or pruned from history." />
-  }
-  return <SkeletonBlock rows={8} label="Loading run" />
+  return (
+    <div className="run">
+      {origin === 'history' ? <PageHeader title="Run" parent={HISTORY} /> : null}
+      {load?.status === 'error' ? (
+        <ErrorState title="Could not load this run" message={load.message} onRetry={retry} />
+      ) : load?.status === 'missing' ? (
+        <EmptyState icon="history" title="Run not found" description="It may have been deleted, or removed to make room for newer runs.">
+          <Button onClick={() => navigate({ page: 'history' })}>See all runs</Button>
+        </EmptyState>
+      ) : (
+        <div className="page__body"><SkeletonBlock rows={8} label="Loading run" /></div>
+      )}
+    </div>
+  )
 }

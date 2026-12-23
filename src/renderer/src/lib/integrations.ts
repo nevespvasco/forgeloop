@@ -4,18 +4,9 @@ import type { IconName } from '@/components/Icon'
 /** The setup checklist's rows for an integration have the integration's kind as their id. One pattern for the section and the button. */
 export const INTEGRATION_CHECK_ID = /^(github|notion|linear|slack|typesafe|obsidian)/i
 
-export type IntegrationFilter = 'all' | 'connected' | 'not-connected'
 export type IntegrationCardState = 'connected' | 'needs-token' | 'off' | 'planned'
 
 export type IntegrationGroup = 'sources' | 'publish' | 'judgments' | 'planned'
-
-/** The sections of the Integrations page, in order. A section with no card under the current filter is left out. */
-export const INTEGRATION_GROUPS: readonly { id: IntegrationGroup; label: string; hint: string }[] = [
-  { id: 'sources', label: 'Work sources', hint: 'Start a factory from an issue, a pull request or a page.' },
-  { id: 'publish', label: 'Publish to', hint: 'Send a run’s result somewhere, after you have seen exactly what is sent.' },
-  { id: 'judgments', label: 'Judgments', hint: 'Let an AI answer a yes or no question about an output.' },
-  { id: 'planned', label: 'Planned', hint: 'Not available yet.' }
-]
 
 export interface IntegrationEntry {
   id: string
@@ -41,31 +32,10 @@ export const INTEGRATIONS: readonly IntegrationEntry[] = [
   { id: 'jira', group: 'planned', name: 'Jira', icon: 'file', description: 'Tickets as the start of a run, with results posted back.' },
 ]
 
-/** The entries of each section that has any, in page order. */
-export function groupIntegrations(entries: readonly IntegrationEntry[]): { id: IntegrationGroup; label: string; hint: string; entries: IntegrationEntry[] }[] {
-  return INTEGRATION_GROUPS.map((g) => ({ ...g, entries: entries.filter((e) => e.group === g.id) })).filter((g) => g.entries.length > 0)
-}
-
 export function cardState(entry: IntegrationEntry, status: IntegrationStatus | undefined): IntegrationCardState {
   if (!entry.kind) return 'planned'
   if (!status?.enabled) return 'off'
   return status.configured ? 'connected' : 'needs-token'
-}
-
-/** The cards to show for a filter and a search text (name or description, any case). */
-export function filterIntegrations(
-  entries: readonly IntegrationEntry[],
-  statuses: readonly IntegrationStatus[],
-  filter: IntegrationFilter,
-  query: string
-): IntegrationEntry[] {
-  const needle = query.trim().toLowerCase()
-  return entries.filter((entry) => {
-    const connected = cardState(entry, statuses.find((s) => s.kind === entry.kind)) === 'connected'
-    if (filter === 'connected' && !connected) return false
-    if (filter === 'not-connected' && connected) return false
-    return !needle || `${entry.name} ${entry.description}`.toLowerCase().includes(needle)
-  })
 }
 
 export interface TokenPermission {

@@ -20,7 +20,7 @@ interface Props {
   onClose(): void
 }
 
-/** Ticks factories to use a saved preset; each ticked one gets the preset's tier on every model step when applied. */
+/** Ticks factories to use a saved preset; each ticked one gets the preset's level on every model step when applied. */
 export function AssignPresetDialog({ preset, saved, onClose }: Props) {
   const factories = useCatalog((s) => s.factories)
   const projects = useCatalog((s) => s.projects.data)
@@ -75,7 +75,7 @@ export function AssignPresetDialog({ preset, saved, onClose }: Props) {
       open={!!preset}
       onClose={onClose}
       title={preset ? `Use “${preset.name}” in factories` : 'Use preset in factories'}
-      description="Each ticked factory gets this preset’s tier on every model step. You can pick another preset in the factory later."
+      description="Each ticked factory gets this preset’s level on every model step."
       size="md"
       footer={
         <>
@@ -91,7 +91,7 @@ export function AssignPresetDialog({ preset, saved, onClose }: Props) {
       ) : factories.state !== 'ready' && active.length === 0 ? (
         <p className="muted" role="status">Loading factories…</p>
       ) : active.length === 0 ? (
-        <p className="faint">No factories yet. A preset can also be picked in a factory’s Model strategy once you create one.</p>
+        <p className="faint">No factories yet. A preset can also be picked on a factory’s Model tab once you create one.</p>
       ) : (
         <div className="stack">
           <FilterList
@@ -110,14 +110,14 @@ export function AssignPresetDialog({ preset, saved, onClose }: Props) {
                   <span className="truncate">{f.name}</span>
                   <span className="faint truncate">{projectName.get(f.projectId ?? '') ?? ''}</span>
                   <span className="spacer" />
-                  {use === 'uses' ? <span className="faint">Uses it</span> : use === 'custom' ? <span className="faint">Tiers set by hand</span> : null}
+                  {use === 'uses' ? <span className="faint">Uses it</span> : use === 'custom' ? <span className="faint">Levels set by hand</span> : null}
                 </label>
               )
             }}
           />
           {replacing > 0 ? (
             <p className="muted" role="note">
-              {replacing === 1 ? 'One ticked factory has' : `${replacing} ticked factories have`} tiers set by hand; applying replaces them with the preset’s.
+              {replacing === 1 ? 'One ticked factory has' : `${replacing} ticked factories have`} levels set by hand; applying replaces them with the preset’s.
             </p>
           ) : null}
         </div>

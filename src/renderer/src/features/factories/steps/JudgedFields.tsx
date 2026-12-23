@@ -22,21 +22,20 @@ interface Props {
   label?: string
 }
 
-/** The question and limits of a judged condition, shared by a step's "Only when…" and a loop's stop rule. */
+/** The question and limits of a judged condition, shared by a step's "Only run when…" and a loop's stop rule. */
 export function JudgedFields({ value, onChange, about, error, label = 'Question for the AI' }: Props) {
   const { status, usable } = useTypesafeStatus()
   const yes = value.yesAbove ?? DEFAULT_YES_ABOVE
   const no = value.noBelow ?? DEFAULT_NO_BELOW
   return (
     <>
-      <Field label={label} error={error} hint={`A question with a yes or no answer about ${about}. Example: “Did the review find a problem that must be fixed?”`}>
+      <Field label={label} error={error} hint={`Answered yes or no about ${about}.`}>
         {(id) => (
           <TextInput
             id={id}
-            
             value={value.question ?? ''}
             maxLength={MAX_JUDGED_QUESTION}
-            placeholder="Did the review find a problem that must be fixed?"
+            placeholder="e.g. Did the review find a problem that must be fixed?"
             onChange={(e) => onChange({ ...value, question: e.target.value })}
           />
         )}
@@ -54,9 +53,8 @@ export function JudgedFields({ value, onChange, about, error, label = 'Question 
       </details>
       {usable ? null : (
         <Callout tone="warning" role="note" icon={<Icon name="alert" size={16} />}>
-            {status?.enabled ? 'TypeSafe has no API key yet.' : 'TypeSafe is switched off.'} Until you set it up in Settings → Integrations, you will be asked each time instead.
-          
-</Callout>
+          {status?.enabled ? 'TypeSafe has no API key yet.' : 'TypeSafe is switched off.'} Until you set it up in Settings → Integrations, you will be asked each time instead.
+        </Callout>
       )}
     </>
   )

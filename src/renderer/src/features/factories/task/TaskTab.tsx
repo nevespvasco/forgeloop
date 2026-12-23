@@ -1,33 +1,36 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CardFooter, CardHeader, Collapse, Disclosure } from 'aifactory-ui'
 import type { Factory } from '@shared/domain'
-import { modelLevels } from '@shared/domain-helpers'
 import { api } from '@/api'
+import { StatusIcon } from '@/components/Badge'
 import { Button } from '@/components/Button'
-import { Card } from '@/components/Card'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
-import { Field, TextArea, TextInput } from '@/components/Fields'
+import { Field, TextArea } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
+import { Link } from '@/components/Link'
+import { Row, Rows, RowsHeading } from '@/components/Rows'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { ProposeSetupDialog, type SetupChange } from '@/features/factories/ProposeSetupDialog'
 import type { FactoryDraft } from '@/features/factories/useFactoryDraft'
 import { RunConsole } from '@/features/runs/RunConsole'
+import { taskTitle } from '@/features/runs/runView'
 import { errorMessage } from '@/lib/errors'
-import { applySetupChange, describeBlocker, providerProblems, runBlockers } from '@/lib/factoryFlow'
+import { applySetupChange } from '@/lib/factoryFlow'
 import { folderBlocksRun, missingFolderUses } from '@/lib/projectFolder'
+import { formatRelative } from '@/lib/format'
 import { navigate } from '@/lib/router'
 import { forecastNotice } from '@/lib/spend'
 import { needsSkillsChoice } from '@/lib/steps'
 import { useAsync } from '@/lib/hooks'
-import { isProviderUsable, useCatalog } from '@/state/catalog'
+import { useCatalog } from '@/state/catalog'
 import { confirm, confirmWithChoice } from '@/state/confirm'
 import { useRuns } from '@/state/runs'
 import { toast } from '@/state/toasts'
+import { useTree } from '@/state/tree'
 import { useUi } from '@/state/ui'
+import { RunNeeds, type RunNeed } from '../workspace/RunNeeds'
 import { MissingFolderNotice } from './MissingFolderNotice'
-import { RunBlockers } from './RunBlockers'
 import { SpendForecastNotice } from './SpendForecastNotice'
-import { useDefaultRunId } from './useDefaultRun'
+import { useRecentRuns } from './useRecentRuns'
 import './task.css'
 
 interface Props {
@@ -35,26 +38,35 @@ interface Props {
   runId: string | undefined
   /** The task and the rest of the factory are edited through the draft, so the box here is the factory's task. */
   draft: FactoryDraft
+  /** What a run still needs; the task itself is said at the box, not in the list. */
+  needs: readonly RunNeed[]
+}
+
+/** What the model may read, which the project decides: said here because it shapes the answer, changed there. */
+function filesLabel(factory: Factory): string {
+  const chosen = factory.context.include.length
+  return chosen === 0 ? 'No project files chosen' : `Files the model can read: ${chosen} chosen`
 }
 
 /**
- * The Task tab: where a run is written and started (the factory's task), and below it the run being shown: the newest
- * active run, else the newest one, else what the URL names.
+ * The Task tab: where a run is written and started (the factory's task) with the latest runs under it, and beside them the run being
+ * shown: what the URL names, else the newest active run, else the newest one. It fills the height it is given.
  */
-export function TaskTab({ factory, runId, draft: factoryDraft }: Props) {
-  const onTaskChange = (task: string): void => factoryDraft.update((f) => ({ ...f, task }))
+export function TaskTab({ factory, runId, draft: factoryDraft, needs }: Props) {
+  const onTaskChange = (task: string): void => {
+    setTaskMissing(false)
+    factoryDraft.update((f) => ({ ...f, task }))
+  }
   const [proposing, setProposing] = useState(false)
-  const hasTask = (factory.task ?? '').trim() !== ''
   const providers = useCatalog((s) => s.providers.data)
   const settings = useCatalog((s) => s.settings.data)
   const runRequest = useUi((s) => s.runRequest)
   const clearRunRequest = useUi((s) => s.clearRunRequest)
   const [starting, setStarting] = useState(false)
-  const [hintOpen, setHintOpen] = useState(false)
+  const [taskMissing, setTaskMissing] = useState(false)
   const inputRef = useRef<HTMLTextAreaElement>(null)
-  const defaultRun = useDefaultRunId(factory.id)
-  const defaultRunId = defaultRun.runId
-  const shownRunId = runId ?? defaultRunId
+  const recent = useRecentRuns(factory.id)
+  const shownRunId = runId ?? recent.runId
 
   const finished = useRuns((s) => s.finishedTick)
   const forecast = useAsync(
@@ -62,12 +74,8 @@ export function TaskTab({ factory, runId, draft: factoryDraft }: Props) {
     [factory, finished, settings, providers]
   )
 
-  // The providers this run would really call (same resolver as the engine): a disabled app default is skipped for a ready one.
-  const problems = useMemo(() => providerProblems(factory, providers, settings, isProviderUsable), [factory, providers, settings])
-  // A provider the run would call that was deleted or switched off: the run waits until another one is chosen.
-  const blockers = useMemo(() => runBlockers(factory, providers, settings), [factory, providers, settings])
-  const levels = useMemo(() => modelLevels(settings?.modelLevels), [settings])
-  const notReady = problems.notReady.filter((p) => !blockers.some((b) => b.providerId === p.id))
+  const listed = needs.filter((n) => n.id !== 'task')
+  const blocked = listed.some((n) => n.blocks)
 
   // One start at a time: a second click or Ctrl+Enter while the folder question or the forecast is pending must not
   // start a second run. A ref, because both can arrive before React re-renders with `starting`.
@@ -84,14 +92,12 @@ export function TaskTab({ factory, runId, draft: factoryDraft }: Props) {
   }
   const startOnce = async (): Promise<void> => {
     if ((factory.task ?? '').trim() === '') {
+      setTaskMissing(true)
       inputRef.current?.focus()
-      toast.info('Write a task first', 'Describe what this run should do.')
       return
     }
-    if (blockers.length > 0) {
-      toast.error('Choose another provider first', blockers.map((b) => describeBlocker(b, providers, levels)).join(' '))
-      return
-    }
+    // The list under the button says what is missing.
+    if (blocked) return
     // Skills are easy to forget: ask once, and keep the answer (`skills: []` means "decided: none").
     if (needsSkillsChoice(factory)) {
       const answer = await confirmWithChoice({
@@ -156,25 +162,23 @@ export function TaskTab({ factory, runId, draft: factoryDraft }: Props) {
     if (!runId) inputRef.current?.focus()
   }, [runId])
 
+  const showAllRuns = (): void => {
+    useTree.getState().setHistoryScope({ factoryId: factory.id })
+    navigate({ page: 'history' })
+  }
+
   return (
-    <>
-      <div className="run-tab">
-        <Card as="section" className="run-form" aria-label="New run">
-          <CardHeader
-            icon={<Icon name="play" size={18} />}
-            title="New run"
-            description="Describe what this run should do. The same box is the factory's task."
-          />
-          <MissingFolderNotice factory={factory} />
-          <SpendForecastNotice forecast={forecast.data} />
-          <Field label="Task">
+    <div className="task-tab">
+      <div className="task-tab__side">
+        <section className="run-form" aria-label="New run">
+          <Field label="What should this run do?" error={taskMissing ? 'Write the task first.' : undefined}>
             {(id) => (
               <TextArea
                 id={id}
                 ref={inputRef}
                 data-run-input
                 className="run-form__input"
-                rows={5}
+                rows={7}
                 placeholder={factory.inputHint || 'Describe the task…'}
                 value={factory.task ?? ''}
                 onChange={(e) => onTaskChange(e.target.value)}
@@ -187,46 +191,50 @@ export function TaskTab({ factory, runId, draft: factoryDraft }: Props) {
               />
             )}
           </Field>
-          <div className="run-form__options">
-            <Disclosure open={hintOpen} onOpenChange={setHintOpen} summary="Placeholder text for this box">
-              <div className="run-form__options-body">
-                <TextInput
-                  aria-label="Task box placeholder"
-                  value={factory.inputHint}
-                  placeholder="Describe the task…"
-                  onChange={(e) => factoryDraft.update((f) => ({ ...f, inputHint: e.target.value }))}
-                />
-                <p className="field__hint">The grey example text in the task box. It does not reach the model.</p>
-              </div>
-            </Disclosure>
+          <div className="run-form__footer">
+            <Button icon="sparkles" onClick={() => setProposing(true)}>{factory.steps.length > 0 ? 'Add steps with AI' : 'Set up with AI'}</Button>
+            <span className="spacer" />
+            <Button variant="primary" icon="play" loading={starting} disabled={blocked} onClick={() => void start()} shortcut="mod+enter">Run</Button>
           </div>
-          <RunBlockers factory={factory} blockers={blockers} notReady={notReady} problems={problems} providers={providers} levels={levels} />
-          <CardFooter
-            className="run-form__footer"
-            action={
-              <span className="run-form__actions">
-                <Button variant="secondary" icon="sparkles" disabled={!hasTask} onClick={() => setProposing(true)}>{factory.steps.length > 0 ? 'Add steps with AI' : 'Set up with AI'}</Button>
-                <Button variant="primary" icon="play" loading={starting} onClick={() => void start()} shortcut="mod+enter">
-                  Run
-                </Button>
-              </span>
-            }
-          >
-            Everything is saved as you type.
-          </CardFooter>
-        </Card>
+          <MissingFolderNotice factory={factory} />
+          <RunNeeds needs={listed} tab="task" />
+          <SpendForecastNotice forecast={forecast.data} />
+          <p className="run-form__links">
+            <Link to={{ page: 'work' }}><Icon name="inbox" size={14} /> Start from an issue, pull request or note</Link>
+            {factory.projectId ? <Link to={{ page: 'projects', id: factory.projectId, tab: 'files' }}><Icon name="folder" size={14} /> {filesLabel(factory)}</Link> : null}
+          </p>
+        </section>
+        {recent.runs.length > 0 ? (
+          <section className="task-tab__recent" aria-label="Recent runs">
+            <RowsHeading end={<Button size="sm" variant="ghost" onClick={showAllRuns}>All runs</Button>}>Recent runs</RowsHeading>
+            <Rows label="Recent runs">
+              {recent.runs.map((r) => (
+                <Row
+                  key={r.id}
+                  to={{ page: 'factory', id: factory.id, tab: 'task', runId: r.id }}
+                  selected={r.id === shownRunId}
+                  icon={<StatusIcon status={r.status} />}
+                  title={taskTitle(r.input).title}
+                  end={formatRelative(r.startedAt)}
+                />
+              ))}
+            </Rows>
+          </section>
+        ) : null}
+      </div>
 
+      <section className="task-tab__run" aria-label="Run">
         {shownRunId ? (
           <RunConsole key={shownRunId} runId={shownRunId} origin="factory" />
-        ) : defaultRun.error ? (
-          <ErrorState compact title="Could not load the latest run" message={defaultRun.error} onRetry={defaultRun.reload} />
-        ) : defaultRun.loading ? (
-          <SkeletonBlock rows={4} label="Loading the latest run" />
+        ) : recent.error ? (
+          <ErrorState compact title="Could not load the latest run" message={recent.error} onRetry={recent.reload} />
+        ) : recent.loading ? (
+          <div className="page__body"><SkeletonBlock rows={4} label="Loading the latest run" /></div>
         ) : (
-          <EmptyState icon="play" title="No runs yet" description="Write a task above and press Run. Output streams in here, step by step." />
+          <EmptyState icon="play" title="No runs yet" description="Write the task and press Run. What each step answers appears here." />
         )}
-      </div>
+      </section>
       <ProposeSetupDialog open={proposing} factory={factory} onClose={() => setProposing(false)} onApply={(change: SetupChange) => factoryDraft.update((f) => applySetupChange(f, change))} />
-    </>
+    </div>
   )
 }

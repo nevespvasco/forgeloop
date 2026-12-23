@@ -1,5 +1,6 @@
 import type { FactoryApi } from '@shared/api'
 import type { RunEvent, UpdateStatus } from '@shared/domain'
+import type { UnsavedKind } from '@shared/unsaved'
 import type { EditionProjectConfig, TaskRow, TaskSize } from './types'
 import type { UsageHistory } from './usage'
 
@@ -110,7 +111,9 @@ export interface AutopilotApi {
     evaluateNow(): Promise<EvaluationView>
     stopTask(projectId: string, taskId: string): Promise<void>
     /**
-     * Writes to a task. While it works, the next model step reads the message once, as data; on a stopped task the message goes with the resume.
+     * Writes to a task. While it works, the next model step reads the message once, as data; on a stopped task the message goes with
+     * the resume: to the run that goes on, to the new run when the task starts again, or to the next fix run of its pull request. When nothing
+     * would read it (a pull request with nothing to fix), it is refused with the reason and the task stays as it was.
      * Never changes what the task is and never skips a check.
      */
     steerTask(projectId: string, taskId: string, message: string): Promise<void>
@@ -165,4 +168,6 @@ export interface AutopilotApi {
   onUpdateStatus(listener: (status: UpdateStatus) => void): () => void
   /** The board changed: ask for it again. */
   onWorkChanged(listener: () => void): () => void
+  /** One way: what the page holds that is not saved, so the main process can ask before the app closes (ADR-0179). */
+  setUnsaved(kinds: readonly UnsavedKind[]): void
 }

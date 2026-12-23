@@ -14,14 +14,16 @@ import { CommandPalette } from '@/features/palette/CommandPalette'
 import { useStaticCommands } from '@/features/palette/commands'
 import { ShortcutsDialog } from '@/features/palette/ShortcutsDialog'
 import { SettingsPage } from '@/features/settings/SettingsPage'
-import { Sidebar } from '@/features/shell/Sidebar'
+import { AppFrame } from '@/features/shell/AppFrame'
+import { startUnsavedSync } from '@/features/shell/unsavedSync'
 import { useGlobalHotkeys } from '@/features/shell/useGlobalHotkeys'
 import { ProjectsPage } from '@/features/projects/ProjectsPage'
 import { TemplateEditorPage } from '@/features/templates/TemplateEditorPage'
 import { TemplatesPage } from '@/features/templates/TemplatesPage'
 import { UsagePage } from '@/features/usage/UsagePage'
+import { NeedsYouPage } from '@/features/needs/NeedsYouPage'
 import { WorkPage } from '@/features/work/WorkPage'
-import { playPageEnter } from '@/lib/pageEnter'
+import { enterFrom, playPageEnter } from '@/lib/pageEnter'
 import { useRoute, type Route } from '@/lib/router'
 import { useCatalog } from '@/state/catalog'
 import { startRunSync, useAwaitingCount } from '@/state/runs'
@@ -38,11 +40,13 @@ function Page({ route }: { route: Route }) {
     case 'factories':
       return <FactoriesPage />
     case 'work':
-      return <WorkPage tab={route.tab} />
+      return <WorkPage />
+    case 'needs-you':
+      return <NeedsYouPage />
     case 'factory':
-      return <FactoryWorkspace key={route.id} id={route.id} tab={route.tab} runId={route.runId} />
+      return <FactoryWorkspace key={route.id} id={route.id} tab={route.tab} runId={route.runId} part={route.part} />
     case 'history':
-      return <HistoryPage runId={route.runId} step={route.step} />
+      return <HistoryPage runId={route.runId} step={route.step} board={route.board} />
     case 'projects':
       return <ProjectsPage id={route.id} tab={route.tab} />
     case 'templates':
@@ -76,7 +80,6 @@ function useMenuCommands(): void {
 
 export function App() {
   const route = useRoute()
-  const collapsed = useUi((s) => s.sidebarCollapsed)
   const awaiting = useAwaitingCount()
   useApplyAppearance()
   useGlobalHotkeys(route)
@@ -92,10 +95,12 @@ export function App() {
     const stopRuns = startRunSync()
     const stopUpdates = startUpdateSync()
     const stopAppRun = startAppRunSync()
+    const stopUnsaved = startUnsavedSync()
     return () => {
       stopRuns()
       stopUpdates()
       stopAppRun()
+      stopUnsaved()
     }
   }, [])
 
@@ -106,26 +111,27 @@ export function App() {
   }, [awaiting])
 
   const routeKey = route.page === 'factory' ? `factory/${route.id}` : route.page
-  const mainRef = useRef<HTMLElement>(null)
-  const firstRoute = useRef(true)
+  const mainRef = useRef<HTMLDivElement>(null)
+  const lastPage = useRef<Route['page'] | undefined>(undefined)
   useEffect(() => {
     // Not on first paint: startup should not animate, only navigation.
-    if (firstRoute.current) {
-      firstRoute.current = false
-      return
-    }
-    if (mainRef.current) playPageEnter(mainRef.current)
+    const from = lastPage.current
+    lastPage.current = route.page
+    if (from && mainRef.current) playPageEnter(mainRef.current, enterFrom(from, route.page))
+    // `route.page` is part of the key.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [routeKey])
 
   return (
-    <div className={`app${collapsed ? ' app--collapsed' : ''}`}>
+    <>
       <a className="skip-link" href="#main">Skip to content</a>
-      <Sidebar />
-      <main ref={mainRef} id="main" className="main" tabIndex={-1}>
-        <ErrorBoundary resetKey={routeKey}>
-          <Page route={route} />
-        </ErrorBoundary>
-      </main>
+      <AppFrame>
+        <div ref={mainRef} id="main" className="main" tabIndex={-1}>
+          <ErrorBoundary resetKey={routeKey}>
+            <Page route={route} />
+          </ErrorBoundary>
+        </div>
+      </AppFrame>
       <CommandPalette />
       <ShortcutsDialog />
       <NewFactoryHost />
@@ -133,6 +139,6 @@ export function App() {
       <CopyToProjectDialog />
       <ArchivedDialog />
       <Toasts />
-    </div>
+    </>
   )
 }

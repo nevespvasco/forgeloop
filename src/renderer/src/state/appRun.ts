@@ -74,11 +74,3 @@ export async function openProjectApp(projectId: string): Promise<void> {
     toast.error('Could not open the app', errorMessage(error))
   }
 }
-
-/** Saves the project's Run app settings (`undefined` clears them). */
-export async function saveRunApp(project: Project, runApp: Project['runApp']): Promise<Project> {
-  const { runApp: _old, ...rest } = project
-  const saved = await api.projects.save(runApp ? { ...rest, runApp } : rest)
-  useCatalog.getState().upsertProject(saved)
-  return saved
-}

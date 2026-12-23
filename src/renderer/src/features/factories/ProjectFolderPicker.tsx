@@ -3,6 +3,7 @@ import { describeProjectPath, recentProjectChoices, removeRecentProject } from '
 import { api } from '@/api'
 import { Button, IconButton } from '@/components/Button'
 import { Icon } from '@/components/Icon'
+import { MoreOptions } from '@/components/MoreOptions'
 import { errorMessage } from '@/lib/errors'
 import { formatRelative } from '@/lib/format'
 import { useCatalog } from '@/state/catalog'
@@ -12,19 +13,13 @@ import { pickProjectFolder } from './factoryActions'
 
 interface Props {
   value: string | undefined
-  onChange(path: string | undefined): void
-  /** Shown while no folder is chosen. */
-  emptyHint?: string
-  /** Reveal in the file manager and Clear, for a folder that is already set. Off where it is only a chooser. */
-  manage?: boolean
-  autoFocusBrowse?: boolean
+  onChange(path: string): void
 }
 
 /**
- * The one way to choose a factory's project folder: the folders used lately first (one click), then Browse.
- * Used by the project page.
+ * The folder of a project: change it for one used lately (one click) or browse for another.
  */
-export function ProjectFolderPicker({ value, onChange, emptyHint, manage = true, autoFocusBrowse }: Props) {
+export function ProjectFolderPicker({ value, onChange }: Props) {
   const recents = useCatalog((s) => s.settings.data?.recentProjects)
   const loadSettings = useCatalog((s) => s.loadSettings)
   const [picking, setPicking] = useState(false)
@@ -56,13 +51,19 @@ export function ProjectFolderPicker({ value, onChange, emptyHint, manage = true,
           <Icon name="folder" />
           <code className="truncate" title={value}>{value}</code>
         </div>
-      ) : emptyHint ? (
-        <p className="muted">{emptyHint}</p>
       ) : null}
 
+      <div className="row">
+        <Button icon="folder" loading={picking} onClick={() => void browse()}>
+          {value ? 'Change folder…' : 'Browse…'}
+        </Button>
+        {value ? (
+          <Button variant="ghost" icon="external" onClick={() => void api.project.openInFileManager(value).catch((e: unknown) => toast.error('Could not open folder', errorMessage(e)))}>Open folder</Button>
+        ) : null}
+      </div>
       {choices.length > 0 ? (
+        <MoreOptions label="Switch to a recent folder">
         <div className="folder-picker__recent" role="group" aria-label="Recent project folders">
-          <h3 className="folder-picker__title">{value ? 'Switch to a recent folder' : 'Recent folders'}</h3>
           <ul>
             {choices.map((entry) => {
               const { name, parent } = describeProjectPath(entry.path)
@@ -82,19 +83,8 @@ export function ProjectFolderPicker({ value, onChange, emptyHint, manage = true,
             })}
           </ul>
         </div>
+        </MoreOptions>
       ) : null}
-
-      <div className="row">
-        <Button icon="folder" variant={value || choices.length > 0 ? 'secondary' : 'primary'} loading={picking} autoFocus={autoFocusBrowse} onClick={() => void browse()}>
-          {value ? 'Change folder…' : 'Browse…'}
-        </Button>
-        {value && manage ? (
-          <>
-            <Button variant="ghost" icon="external" onClick={() => void api.project.openInFileManager(value).catch((e: unknown) => toast.error('Could not open folder', errorMessage(e)))}>Reveal</Button>
-            <Button variant="ghost" onClick={() => onChange(undefined)}>Clear</Button>
-          </>
-        ) : null}
-      </div>
     </div>
   )
 }

@@ -121,7 +121,7 @@ export async function deleteFactory(factory: Factory): Promise<boolean> {
 export async function archiveFactory(factory: Factory, archived: boolean): Promise<boolean> {
   try {
     useCatalog.getState().upsertFactory(await api.factories.archive(factory.id, archived))
-    toast.success(archived ? 'Factory archived' : 'Factory restored', archived ? 'Restore it from Archived in the sidebar.' : factory.name)
+    toast.success(archived ? 'Factory archived' : 'Factory restored', archived ? 'Restore it from Archived on the Factories page.' : factory.name)
     return true
   } catch (error) {
     toast.error(archived ? 'Could not archive' : 'Could not restore', errorMessage(error))
@@ -182,7 +182,7 @@ export async function archiveFactories(factories: readonly Factory[]): Promise<s
       failed.push(f.name)
     }
   }
-  if (done.length > 0) toast.success(`${done.length} ${done.length === 1 ? 'factory' : 'factories'} archived`, 'Restore them from Archived in the sidebar.')
+  if (done.length > 0) toast.success(`${done.length} ${done.length === 1 ? 'factory' : 'factories'} archived`, 'Restore them from Archived on the Factories page.')
   if (failed.length > 0) toast.error('Could not archive some factories', failed.join(', '))
   return done
 }

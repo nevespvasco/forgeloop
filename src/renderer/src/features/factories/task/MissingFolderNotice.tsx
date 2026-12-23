@@ -16,11 +16,11 @@ export function MissingFolderNotice({ factory }: { factory: Factory }) {
   return (
     <Callout tone={blocks ? 'warning' : 'info'} role="status" data-missing-folder className="run-form__folder" icon={<Icon name={blocks ? 'alert' : 'folder'} size={16} />}>
       <p>
-        <strong>No project folder.</strong> The project's folder is missing or the factory has no project. {describeMissingFolder(uses)}{' '}
+        <strong>The project folder is missing.</strong> {describeMissingFolder(uses)}{' '}
         <span className="muted">({uses.length === 1 ? 'step' : 'steps'}: {titles})</span>
       </p>
-      <div className="row">
-        <Button size="sm" icon="folder" onClick={() => navigate({ page: 'projects', ...(factory.projectId ? { id: factory.projectId } : {}) })}>Open the project</Button>
+      <div className="run-form__folder-action">
+        <Button size="sm" icon="folder" onClick={() => navigate({ page: 'projects', ...(factory.projectId ? { id: factory.projectId, tab: 'settings' as const } : {}) })}>Choose the folder</Button>
       </div>
     </Callout>
   )

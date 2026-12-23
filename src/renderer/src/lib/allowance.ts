@@ -120,38 +120,3 @@ export function dockSummary(rows: readonly DockRow[]): DockSummary {
   }
   return { total: rows.length, close, over }
 }
-
-export type DockFilter = 'all' | 'close' | 'over'
-
-/** Rows matching a name search (case-insensitive, every word) and a state filter: `close` means close or used up. */
-export function filterDockRows(rows: readonly DockRow[], query: string, filter: DockFilter): DockRow[] {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
-  return rows.filter((row) => {
-    if (filter === 'over' && row.level !== 'over') return false
-    if (filter === 'close' && row.level === 'ok') return false
-    const name = row.name.toLowerCase()
-    return words.every((word) => name.includes(word))
-  })
-}
-
-export interface WindowSlice {
-  /** First row to draw. */
-  start: number
-  /** One past the last row to draw. */
-  end: number
-  /** Pixels from the top of the list to the first drawn row. */
-  offset: number
-  /** Height of the whole list, drawn or not. */
-  height: number
-}
-
-/**
- * Which rows of a long list of equal height to draw for a scroll position, so a thousand providers cost as much as ten.
- * `overscan` extra rows each side keep fast scrolling from showing gaps.
- */
-export function sliceWindow(total: number, scrollTop: number, viewport: number, rowHeight: number, overscan = 4): WindowSlice {
-  const first = Math.max(0, Math.floor(Math.max(0, scrollTop) / rowHeight) - overscan)
-  const last = Math.min(total, Math.ceil((Math.max(0, scrollTop) + viewport) / rowHeight) + overscan)
-  const start = Math.min(first, total)
-  return { start, end: Math.max(start, last), offset: start * rowHeight, height: total * rowHeight }
-}

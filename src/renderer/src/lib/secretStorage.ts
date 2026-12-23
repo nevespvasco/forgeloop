@@ -36,8 +36,3 @@ export const SECRET_BACKENDS: Record<SecretBackend, SecretBackendView> = {
 export function describeSecretBackend(backend: SecretBackend | undefined): SecretBackendView {
   return SECRET_BACKENDS[backend ?? 'os-keychain']
 }
-
-/** "Key stored securely" is only true with a real keychain; otherwise say what is true. */
-export function keyStoredLabel(backend: SecretBackend | undefined): string {
-  return backend === 'basic-text' ? 'Key stored (weak protection)' : 'Key stored securely'
-}

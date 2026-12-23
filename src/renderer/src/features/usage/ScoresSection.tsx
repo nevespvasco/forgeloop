@@ -38,11 +38,11 @@ export function ScoresSection({ since, tick }: { since: number; tick: unknown })
   const rows = useMemo(() => (data ? scoreRows(data, since) : []), [data, since])
   if (error || rows.length === 0) return null
   return (
-    <section className="usage__section" aria-label="Scores">
-      <div className="usage__section-head">
+    <section aria-label="Scores">
+      <div className="usage__head">
         <h2>Scores</h2>
       </div>
-      <table className="usage-scores">
+      <div className="usage-scores-scroll"><table className="usage-scores">
         <thead>
           <tr>
             <th scope="col">Factory</th>
@@ -65,8 +65,8 @@ export function ScoresSection({ since, tick }: { since: number; tick: unknown })
             </tr>
           ))}
         </tbody>
-      </table>
-      <p className="faint usage__note">Scores are hints from a cheap model reading a share of the runs against each factory’s rubric. Their cost is in the totals above.</p>
+      </table></div>
+      <p className="usage__note">Scores are hints from a cheap model reading a share of the runs against each factory’s rubric. Their cost is in the totals above.</p>
     </section>
   )
 }

@@ -28,7 +28,7 @@ export interface UsageTask extends UsageSeries {
   projectId: string
   taskId: string
   title: string
-  /** What the fixes for its checks cost, over all the days. */
+  /** What its fix runs cost (failing checks, a review, a merge), over all the days. */
   fixCostUsd: number
 }
 
@@ -69,7 +69,7 @@ export interface UsageHistory {
   /** Local midnights, oldest first; the last one is today. */
   days: number[]
   all: UsageSeries
-  /** The runs that did the tasks, and the runs that fixed their failing checks. */
+  /** The runs that did the tasks, and the fix runs of their pull requests: failing checks, a review, a merge. */
   tasks: UsageSeries
   fixes: UsageSeries
   /** Every project that spent something, most first. */
@@ -79,6 +79,13 @@ export interface UsageHistory {
 }
 
 export type UsageRun = Pick<RunSummary, 'id' | 'startedAt' | 'usage' | 'trigger' | 'projectId' | 'requestId' | 'origin'>
+
+/**
+ * A fix run has the same trigger as a task run (`autopilot`), and the board only names the newest one. What every fix run keeps is the
+ * pull request it was started from; a task run comes from a task tracker, never from a pull request. `ci` is a fix the shared CI
+ * service started without the edition taking it over.
+ */
+const isFixRun = (run: UsageRun): boolean => run.trigger === 'ci' || (run.origin?.ref.source === 'github' && run.origin.ref.kind === 'pr')
 
 export interface UsageInput {
   runs: readonly UsageRun[]
@@ -125,8 +132,8 @@ export function usageHistory(input: UsageInput): UsageHistory {
     s.runs[at] = (s.runs[at] ?? 0) + 1
   }
 
-  // Which task a run belongs to: its own run or fix run on the board, the request id task runs start with, or (for a fix
-  // started by the checks) the pull request it was started for.
+  // Which task a run belongs to: its own run or fix run on the board, the request id task runs start with, or (for a
+  // fix run) the pull request it was started for.
   const byRun = new Map<string, (typeof input.rows)[number]>()
   const byRequest = new Map<string, (typeof input.rows)[number]>()
   const byPull = new Map<string, (typeof input.rows)[number]>()
@@ -140,7 +147,7 @@ export function usageHistory(input: UsageInput): UsageHistory {
 
   const all = series('all', 'All runs')
   const tasks = series('tasks', 'Task runs')
-  const fixes = series('fixes', 'Fixes for checks')
+  const fixes = series('fixes', 'Fix runs')
   const projects = new Map<string, UsageSeries>()
   const perTask = new Map<string, UsageTask>()
 
@@ -151,10 +158,11 @@ export function usageHistory(input: UsageInput): UsageHistory {
     const tokensIn = finite(run.usage?.inputTokens)
     const tokensOut = finite(run.usage?.outputTokens)
     add(all, at, cost, tokensIn, tokensOut)
-    add(run.trigger === 'ci' ? fixes : tasks, at, cost, tokensIn, tokensOut)
+    const isFix = isFixRun(run)
+    add(isFix ? fixes : tasks, at, cost, tokensIn, tokensOut)
     const ref = run.origin?.ref
     const pull = ref?.source === 'github' ? `${ref.repo}#${ref.number}` : undefined
-    const row = byRun.get(run.id) ?? (run.requestId ? byRequest.get(run.requestId) : undefined) ?? (run.trigger === 'ci' && pull ? byPull.get(pull) : undefined)
+    const row = byRun.get(run.id) ?? (run.requestId ? byRequest.get(run.requestId) : undefined) ?? (isFix && pull ? byPull.get(pull) : undefined)
     const projectId = row?.projectId ?? run.projectId
     if (projectId) {
       const project = projects.get(projectId) ?? series(projectId, projectName.get(projectId) ?? 'Removed project')
@@ -166,7 +174,7 @@ export function usageHistory(input: UsageInput): UsageHistory {
       const task = perTask.get(key) ?? { ...series(key, `${row.taskId} ${row.title}`.slice(0, 120)), projectId: row.projectId, taskId: row.taskId, title: row.title.slice(0, 200), fixCostUsd: 0 }
       perTask.set(key, task)
       add(task, at, cost, tokensIn, tokensOut)
-      if (run.trigger === 'ci') task.fixCostUsd += cost
+      if (isFix) task.fixCostUsd += cost
     }
   }
 

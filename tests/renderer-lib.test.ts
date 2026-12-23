@@ -144,7 +144,7 @@ describe('conditions', () => {
 
   it('describes a condition', () => {
     expect(describeCondition({ source: 'previous', op: 'contains', value: 'LGTM' })).toBe('Previous output contains “LGTM”')
-    expect(describeCondition({ source: 'a', op: 'matches', value: '^x' }, () => 'Plan')).toBe('Plan matches regex /^x/')
+    expect(describeCondition({ source: 'a', op: 'matches', value: '^x' }, () => 'Plan')).toBe('Plan matches a pattern (regex) /^x/')
     expect(describeCondition({ source: 'a', op: 'not-contains', value: 'x' })).toBe('a does not contain “x”')
     expect(describeCondition({ source: 'previous', op: 'judged', value: '', question: ' Did it pass? ' })).toBe('Previous output: AI says yes to “Did it pass?”')
   })

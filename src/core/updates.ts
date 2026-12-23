@@ -26,6 +26,8 @@ export interface HostUpdater {
   check(): Promise<FoundUpdate | null>
   /** Download progress, 0–100. */
   onProgress(listener: (percent: number) => void): void
+  /** Asked before installing: false when the person would rather keep edits that are not saved (ADR-0179). Absent: nothing to ask. */
+  mayQuit?(): Promise<boolean>
   /**
    * Install the staged update and quit. Resolves once the app is on its way out; rejects with a display-safe reason when
    * the install did not start (the password prompt was dismissed, the package manager failed, nothing happened).
@@ -198,18 +200,24 @@ export function createUpdateService(deps: UpdateServiceDeps): UpdateService {
     timer.unref?.()
   }
 
+  const refuseWhileRunning = (): void => {
+    const running = deps.activeRuns()
+    if (running === 0) return
+    throw new AppError(
+      `Finish or cancel the ${running === 1 ? 'run in progress' : `${running} runs in progress`} first: installing restarts Forgeloop.`,
+      'invalid'
+    )
+  }
+
   return {
     status,
     check,
     async install() {
       if (state.kind !== 'ready') throw new AppError('There is no downloaded update to install yet.', 'invalid')
-      const running = deps.activeRuns()
-      if (running > 0) {
-        throw new AppError(
-          `Finish or cancel the ${running === 1 ? 'run in progress' : `${running} runs in progress`} first: installing restarts Forgeloop.`,
-          'invalid'
-        )
-      }
+      refuseWhileRunning()
+      // Before the install, not at the quit: on Linux the package is replaced first. The update stays ready when the person stays.
+      if ((await deps.updater?.mayQuit?.()) === false) return
+      refuseWhileRunning() // one may have started while the question was open
       try {
         await deps.updater?.install()
       } catch (error) {

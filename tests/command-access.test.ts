@@ -2,7 +2,8 @@ import { chmod, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { ProviderConfigSchema, type CommandAccess, type ProviderConfig } from '../src/shared/domain'
-import { PERMISSION_TOOL, commandAccessArgs, describeToolCall, isClaudeCli, permissionSettings, MAX_ASK_TEXT } from '../src/core/providers/command-access'
+import { PERMISSION_TOOL, commandAccessArgs, describeToolCall, isClaudeCli, permissionSettings } from '../src/core/providers/command-access'
+import { MAX_ASK_TEXT } from '../src/core/policy/ask-text'
 import { activeCommandAccess, buildCliArgs, CliProvider } from '../src/core/providers/cli'
 import type { PermissionAnswer, PermissionAsk } from '../src/core/providers/types'
 import { tempDir } from './helpers'
@@ -51,15 +52,16 @@ describe('permission rules', () => {
     expect(isClaudeCli({ id: 'claude-cli', kind: 'anthropic-api' })).toBe(false)
   })
 
-  it('describes a tool call as one capped line of the model’s own text', () => {
+  it('describes a tool call with the model’s own text, whole however long it is', () => {
     expect(describeToolCall('Bash', { command: 'pnpm test --run' })).toBe('pnpm test --run')
     expect(describeToolCall('Write', { file_path: '/p/a.ts', content: 'x' })).toBe('/p/a.ts')
     expect(describeToolCall('WebFetch', { url: 'https://example.com' })).toBe('https://example.com')
     expect(describeToolCall('Other', { a: 1 })).toBe('{"a":1}')
     expect(describeToolCall('Bash', undefined)).toBe('Bash')
-    const long = describeToolCall('Bash', { command: 'x'.repeat(MAX_ASK_TEXT + 500) })
-    expect(long.length).toBe(MAX_ASK_TEXT + 1)
-    expect(long.endsWith('…')).toBe(true)
+    for (const size of [2001, MAX_ASK_TEXT, MAX_ASK_TEXT + 1, 1_000_000]) {
+      const command = `${'x'.repeat(size - 9)}\ngit push`
+      expect(describeToolCall('Bash', { command })).toBe(command)
+    }
   })
 })
 
@@ -179,6 +181,15 @@ describe('a CLI provider with command access', () => {
     expect(text).toContain('answer[rm -rf build]={"allow":false,"message":"not that one"}')
     expect(argv).toContain('--permission-prompt-tool')
     expect(argv).toContain(PERMISSION_TOOL)
+  })
+
+  it('carries a long command through the bridge without losing its end', async () => {
+    const long = `echo ${'x'.repeat(MAX_ASK_TEXT)}; git push`
+    const command = await fakeClaude([long])
+    const asked: string[] = []
+    const onPermission = async (ask: PermissionAsk): Promise<PermissionAnswer> => (asked.push(ask.text), { allow: false })
+    await run(command, { commandAccess: access('all'), onPermission }, true)
+    expect(asked).toEqual([long])
   })
 
   it('does not count the time a question waits against the time limit', async () => {

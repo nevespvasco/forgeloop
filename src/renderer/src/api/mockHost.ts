@@ -76,6 +76,9 @@ function newest<T extends { startedAt: number }>(items: T[]): T | undefined {
   return items.sort((a, b) => b.startedAt - a.startedAt)[0]
 }
 
+/** Long on purpose: what matters in it is at the far end. */
+const LONG_COMMAND = `docker run --rm --volume "$PWD":/workspace --workdir /workspace ${Array.from({ length: 24 }, (_, i) => `--env SERVICE_${i + 1}_URL=http://localhost:${4100 + i}`).join(' ')} node:22 sh -c "npm ci && npm test && rm -rf ./build ./coverage"`
+
 export class MockRuns {
   readonly store = new MemoryRunStore()
   readonly manager: RunManager
@@ -129,6 +132,11 @@ export class MockRuns {
         const key = `${run?.id ?? 'none'}:${step.id}`
         const iteration = self.count(key) + 1
         if (!self.fast) await sleep(500, req.signal)
+        // A task that says "long command" shows the longest question an agent can ask: every word of it must be readable (ADR-0177).
+        if (!self.fast && /long command/i.test(input) && req.onPermission && run && !self.asked.has(run.id)) {
+          self.asked.add(run.id)
+          await req.onPermission({ tool: 'Bash', text: LONG_COMMAND })
+        }
         if (!self.fast && factory.commandAccess && factory.commandAccess.level !== 'edits' && req.onPermission && run && !self.asked.has(run.id)) {
           const text = 'git push origin HEAD'
           if (factory.commandAccess.ask.some((prefix) => text === prefix || text.startsWith(`${prefix} `))) {

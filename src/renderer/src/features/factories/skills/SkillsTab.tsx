@@ -1,14 +1,16 @@
-import { CardHeader, InfoTip } from 'aifactory-ui'
 import { Switch } from '@/components/Fields'
-import { Icon } from '@/components/Icon'
+import { MoreOptions } from '@/components/MoreOptions'
+import { SettingsBlock } from '@/components/SettingsList'
 import { SkillPicker } from '@/features/skills/SkillPicker'
 import { confirm } from '@/state/confirm'
 import { SaveAsDefault } from '../SaveAsDefault'
 import type { FactoryDraft } from '../useFactoryDraft'
-import { Card } from '@/components/Card'
 
-/** Default skills for the factory's model steps, and the per-factory opt-in to the user's own skills. */
-export function FactorySkills({ draft }: { draft: FactoryDraft }) {
+/**
+ * The skills every model step uses unless it has its own, and the per-factory opt-in to the user's own skills. `template`: a template never
+ * keeps that opt-in, so it is not offered there.
+ */
+export function FactorySkills({ draft, template = false }: { draft: FactoryDraft; template?: boolean }) {
   const { factory, update } = draft
   if (!factory) return null
 
@@ -28,38 +30,29 @@ export function FactorySkills({ draft }: { draft: FactoryDraft }) {
   }
 
   return (
-    <Card as="section" className="factory-settings" aria-label="Skills">
-      <CardHeader
-        icon={<Icon name="sparkles" size={18} />}
-        title="Skills"
-        description="A method the model follows, such as a security audit."
-        action={<SaveAsDefault factory={factory} section="skills" />}
-      />
-      <div className="stack">
-        <p className="muted">
-          Skills teach the model a method, such as a security audit. Pick defaults here; any step can choose its own.{' '}
-          <InfoTip topic="skills" text="The skill text is added to the step's system prompt and counts toward its tokens." />
-        </p>
-        {factory.skills === undefined ? <p className="muted">Not chosen yet. You will be asked before the first run.</p> : null}
+    <>
+      <SettingsBlock title="Skills" description="A skill teaches the model a method, such as a security audit. Every model step uses the ones you tick, unless the step has its own.">
+        {factory.skills === undefined && !template ? <p className="muted">Not chosen yet: you are asked before the first run.</p> : null}
         <SkillPicker
-          label="Default skills for model steps"
+          label="Skills for every step"
           value={factory.skills ?? []}
           projectPath={factory.context.projectPath}
           allowUserSkills={factory.allowUserSkills === true}
-          onChange={(skills) =>
-            update((f) => {
-              // An empty list is kept: it records "decided: none", so the first run does not ask again.
-              return { ...f, skills: skills ?? [] }
-            })
-          }
+          // An empty list is kept: it records "decided: none", so the first run does not ask again.
+          onChange={(skills) => update((f) => ({ ...f, skills: skills ?? [] }))}
         />
-        <Switch
-          checked={factory.allowUserSkills === true}
-          onChange={(on) => void setUserSkills(on)}
-          label="Allow my own skills (~/.claude/skills) in this factory"
-          description="Off by default. You can also allow them for every factory in Settings → Skills."
-        />
-      </div>
-    </Card>
+      </SettingsBlock>
+      {template ? null : (
+        <MoreOptions changed={[factory.allowUserSkills === true && 'Your own skills are allowed']}>
+          <Switch
+            checked={factory.allowUserSkills === true}
+            onChange={(on) => void setUserSkills(on)}
+            label="Allow my own skills in this factory"
+            description="The ones in ~/.claude/skills. For every factory: Settings → Skills."
+          />
+          <div><SaveAsDefault factory={factory} section="skills" /></div>
+        </MoreOptions>
+      )}
+    </>
   )
 }

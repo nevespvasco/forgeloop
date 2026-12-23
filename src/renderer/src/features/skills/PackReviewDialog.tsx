@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { SkillSummary } from '@shared/skills'
 import { api } from '@/api'
 import { Badge } from '@/components/Badge'
@@ -41,6 +41,8 @@ function Body({ skills, title, onClose, onChanged }: { skills: SkillSummary[]; t
   const isTrusted = (s: SkillSummary): boolean => s.trusted || trustedNow.has(s.name)
   const [checked, setChecked] = useState<ReadonlySet<string>>(() => new Set(skills.filter((s) => !s.trusted && !s.scan?.high).map((s) => s.name)))
   const [selected, setSelected] = useState(() => (skills.find((s) => !s.trusted) ?? skills[0])?.name)
+  /** The skills whose text was shown here: ticking and trusting the rest is allowed, but it is said. */
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set())
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string>()
   const current = skills.find((s) => s.name === selected)
@@ -49,7 +51,12 @@ function Body({ skills, title, onClose, onChanged }: { skills: SkillSummary[]; t
     [current?.name, current?.source, current?.sha256]
   )
 
+  useEffect(() => {
+    if (data && selected) setOpened((now) => (now.has(selected) ? now : new Set(now).add(selected)))
+  }, [data, selected])
+
   const toTrust = skills.filter((s) => checked.has(s.name) && !isTrusted(s))
+  const unread = toTrust.filter((s) => !opened.has(s.name)).length
   const remaining = skills.filter((s) => !isTrusted(s)).length
 
   const advance = (from: string | undefined, trusted: ReadonlySet<string>): void => {
@@ -110,6 +117,7 @@ function Body({ skills, title, onClose, onChanged }: { skills: SkillSummary[]; t
       <div className="pack-review__side">
         <p className="muted pack-review__count" role="status">{remaining} of {skills.length} still need review</p>
         {skills.some((s) => s.scan?.high) ? <p className="field__hint">Skills with high findings start unticked: read them, then tick them yourself.</p> : null}
+        {skills.some((s) => !isTrusted(s) && s.scan) ? <p className="field__hint">The counts are a hint from the content scan, not a verdict.</p> : null}
         <ul className="skill-list pack-review__list" aria-label="Skills to review">
           {skills.map((s) => (
             <li key={s.name} className="pack-review__item" data-selected={s.name === selected || undefined}>
@@ -126,6 +134,7 @@ function Body({ skills, title, onClose, onChanged }: { skills: SkillSummary[]; t
         {!current ? <EmptyState compact icon="sparkles" title="No skills to review" /> : error ? <ErrorState compact title="Could not read the skill" message={error} onRetry={reload} /> : loading || !data ? <SkeletonBlock rows={6} label="Loading skill" /> : <><SkillPreviewPane data={data} />{current ? <DeepScanPanel skill={{ name: current.name, source: current.source }} query={{}} /> : null}</>}
       </div>
       <div className="pack-review__actions">
+        {unread > 0 ? <p className="pack-review__unread" role="status">You have not opened {unread} of the {toTrust.length} selected.</p> : null}
         {problem ? <p className="field__error" role="alert">{problem}</p> : null}
         <Button variant="ghost" onClick={() => advance(selected, trustedNow)} disabled={busy || remaining === 0}>Skip</Button>
         <Button onClick={onClose}>Close</Button>
@@ -133,7 +142,7 @@ function Body({ skills, title, onClose, onChanged }: { skills: SkillSummary[]; t
           Trust {toTrust.length} selected
         </Button>
         <Button variant="primary" icon="shield" loading={busy} disabled={!current || !data || isTrusted(current)} onClick={() => void trustCurrent()}>
-          Trust &amp; next
+          Trust this and go on
         </Button>
       </div>
     </div>

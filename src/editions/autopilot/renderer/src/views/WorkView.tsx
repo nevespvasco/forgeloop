@@ -1,126 +1,202 @@
-import { useState } from 'react'
-import { AgentInbox, Badge, Button, EmptyState } from 'aifactory-ui'
-import type { WorkBoard } from '@autopilot/shared/api'
+import { useContext, useRef, useState } from 'react'
+import { EmptyState, SegmentedControl } from 'aifactory-ui'
+import { Circle, CircleCheck } from 'lucide-react'
+import type { ProjectCard, WorkBoard } from '@autopilot/shared/api'
+import type { TaskRow } from '@autopilot/shared/types'
 import { api } from '../api'
 import { errorText, useLoad, type Loadable } from '../hooks'
-import { describeEvaluation, describeFailurePattern, inboxOf, INBOX_COLUMNS, tasksByProject } from '../lib/work'
-import type { OpenTask } from '../App'
+import type { Route } from '../lib/route'
+import { startSteps } from '../lib/start'
+import { describeEvaluation, describeFailurePattern, evaluationNotes, groupOf, momentOf, shownId, statusOf, WORK_GROUPS, workGroups } from '../lib/work'
+import { TaskPath } from '../components/TaskPath'
+import { Button, ErrorNote, Frame, Loading, Page, PageHead, Section, State } from '../components/ui'
+import { TaskPage } from './TaskPage'
 
-/** The tasks of every project; a task opens on its own full page. */
-export function WorkView({ board, onOpen }: { board: Loadable<WorkBoard>; onOpen(task: OpenTask): void }) {
-  const [busy, setBusy] = useState(false)
+const ALL = 'all'
+
+type TaskKey = { projectId: string; taskId: string }
+const same = (a: TaskKey, b: TaskKey): boolean => a.projectId === b.projectId && a.taskId === b.taskId
+
+/**
+ * Every task of every project, grouped by who has to move next, with the chosen one open next to the list (ADR-0178). In a narrow window
+ * one of the two shows at a time.
+ */
+export function WorkView({ board, task, go }: { board: Loadable<WorkBoard>; task: TaskKey | undefined; go(route: Route): void }) {
+  const { wide } = useContext(Frame)
+  const [looking, setLooking] = useState(false)
   const [problem, setProblem] = useState<string | undefined>()
-  // The same failure in several runs, read again when the board changes (ADR-0124). A ledger that cannot be read hides this card, nothing else.
+  const [project, setProject] = useState(ALL)
+  const [allDone, setAllDone] = useState(false)
+  const first = useRef<TaskKey | undefined>(undefined)
+  // The same failure in several runs, read again when the board changes (ADR-0124). A ledger that cannot be read hides this part, nothing else.
   const failures = useLoad(() => api.failures.patterns(), [board.data?.tasks])
 
-  const act = async (run: () => Promise<unknown>): Promise<void> => {
-    setBusy(true)
+  const data = board.data
+  if (!data) {
+    return (
+      <Page head={<PageHead title="Work" />}>
+        {board.error ? <ErrorNote title="Could not read the tasks" onRetry={() => void board.reload()}>{board.error}</ErrorNote> : <Loading label="Loading the tasks" />}
+      </Page>
+    )
+  }
+
+  const look = async (): Promise<void> => {
+    setLooking(true)
     try {
-      await run()
+      await api.work.evaluateNow()
       setProblem(undefined)
       await board.reload()
     } catch (error) {
       setProblem(errorText(error))
     } finally {
-      setBusy(false)
+      setLooking(false)
     }
   }
 
-  if (board.loading) return <p className="ap-muted" role="status">Loading…</p>
-  if (board.error || !board.data)
-    return (
-      <div role="alert" className="ap-card">
-        <p>Could not read the board: {board.error ?? 'no answer'}</p>
-        <Button size="sm" onClick={() => void board.reload()}>Try again</Button>
-      </div>
-    )
-
-  const data = board.data
-  const groups = tasksByProject(data)
-
-  return (
+  const running = data.projects.some((p) => p.enabled)
+  const chosen = data.projects.some((p) => p.id === project) ? project : ALL
+  const { groups, hidden } = workGroups(chosen === ALL ? data.tasks : data.tasks.filter((t) => t.projectId === chosen), allDone ? Infinity : undefined)
+  const shown = WORK_GROUPS.filter((g) => groups[g.id].length > 0)
+  const listed = shown.flatMap((g) => groups[g.id])
+  // With room for both, the task at the top is open until another is chosen. It stays the same one while the list moves under it.
+  if (!first.current || !listed.some((t) => same(t, first.current as TaskKey))) first.current = listed[0]
+  const open = task ?? (wide ? first.current : undefined)
+  const notes = evaluationNotes(data.evaluation, data.projects, data.paused)
+  const head = (
+    <PageHead title="Work" actions={running ? <Button loading={looking} disabled={data.paused} onClick={() => void look()}>Look for tasks now</Button> : undefined}>
+      {data.projects.length > 1 && data.tasks.length > 0 ? (
+        <SegmentedControl aria-label="Project" size="sm" value={chosen} onValueChange={(id) => { setProject(id); first.current = undefined; if (task) go({ view: 'work' }) }} options={[{ value: ALL, label: 'All projects' }, ...data.projects.map((p) => ({ value: p.id, label: p.name }))]} />
+      ) : null}
+    </PageHead>
+  )
+  const problems = (
     <>
-      <header className="ap-head">
-        <div>
-          <h1>Work</h1>
-          <p className="ap-muted" aria-live="polite">{data.paused ? 'Autonomy is paused: nothing new starts.' : describeEvaluation(data.evaluation)}</p>
-        </div>
-        <div className="ap-actions">
-          <Button size="sm" loading={busy} disabled={data.paused} onClick={() => void act(() => api.work.evaluateNow())}>Look for tasks now</Button>
-        </div>
-      </header>
-      {problem ? <p role="alert" className="ap-card">{problem}</p> : null}
-      {failures.data && failures.data.length > 0 ? (
-        <section className="ap-card" aria-label="Failures that repeat">
-          <h2>The same failure keeps coming back</h2>
-          <ul className="ap-list">
-            {failures.data.slice(0, 5).map((pattern) => {
-              const { title, detail } = describeFailurePattern(pattern)
-              return (
-                <li key={pattern.signature}>
-                  <Badge variant="warning">{pattern.runs.length}×</Badge> <strong>{title}</strong> <span className="ap-muted">{detail}</span>
-                </li>
-              )
-            })}
+      {problem ? <ErrorNote onDismiss={() => setProblem(undefined)}>{problem}</ErrorNote> : null}
+      {board.error ? <ErrorNote title="This list may be out of date" onRetry={() => void board.reload()}>{board.error}</ErrorNote> : null}
+    </>
+  )
+  const list = (
+    <>
+      {problems}
+      {!running ? <GetStarted projects={data.projects} go={go} /> : null}
+      {shown.map((g) => (
+        <section className="ap-group" key={g.id} data-group={g.id} aria-labelledby={`group-${g.id}`}>
+          <h2 id={`group-${g.id}`}>{g.label} <span className="ap-count">{groups[g.id].length + (g.id === 'done' ? hidden : 0)}</span></h2>
+          <ul>
+            {groups[g.id].map((row) => (
+              <TaskLine
+                key={`${row.projectId}/${row.taskId}`}
+                row={row}
+                project={chosen === ALL && data.projects.length > 1 ? data.projects.find((p) => p.id === row.projectId)?.name : undefined}
+                current={open ? same(row, open) : false}
+                whole={!wide}
+                onOpen={() => go({ view: 'work', task: { projectId: row.projectId, taskId: row.taskId } })}
+              />
+            ))}
           </ul>
+          {g.id === 'done' && hidden > 0 ? (
+            <p className="ap-group__foot"><button type="button" className="ap-link" onClick={() => setAllDone(true)}>Show {hidden} older</button></p>
+          ) : null}
+        </section>
+      ))}
+      {running ? (
+        <section className="ap-group ap-group--notes" aria-label="Looking for tasks">
+          {data.paused ? null : <p>{describeEvaluation(data.evaluation)}</p>}
+          {notes.map((n) => <p key={n}>{n}</p>)}
+          {data.projects.filter((p) => !p.enabled).map((p) => (
+            <p key={p.id}>{p.name} {p.ready ? 'is off, so it takes no tasks.' : 'takes no tasks: its setup is not finished.'} <button type="button" className="ap-link" onClick={() => go({ view: 'projects', projectId: p.id })}>{p.ready ? 'Open project' : 'Finish setup'}</button></p>
+          ))}
         </section>
       ) : null}
-      {data.evaluation?.notes.length ? (
-        <ul className="ap-list ap-faint">
-          {data.evaluation.notes.map((n) => <li key={n}>{n}</li>)}
-        </ul>
+      {failures.data && failures.data.length > 0 ? (
+        <section className="ap-group ap-group--notes" aria-labelledby="group-failures">
+          <h2 id="group-failures">The same failure keeps coming back</h2>
+          <p>Worth fixing once in the project, so it stops costing every task.</p>
+          {failures.data.slice(0, 5).map((pattern) => {
+            const { title, detail } = describeFailurePattern(pattern)
+            return <p key={pattern.signature}><strong>{title}</strong>, in {pattern.runs.length} runs<br />{detail}</p>
+          })}
+        </section>
       ) : null}
-
-      {data.projects.length === 0 ? (
-        <EmptyState title="No projects yet" description="Add a project in Projects, set where its tasks come from, and switch it on." />
-      ) : (
-        groups.map((group) => {
-          const { items, hidden, queued } = inboxOf(group.tasks)
-          const open = (taskId: string): void => onOpen({ projectId: group.id, taskId })
-          return (
-            <section key={group.id} className="ap-project" aria-label={group.name}>
-              {group.tasks.length === 0 ? (
-                <div className="ap-card">
-                  <h2>{group.name}</h2>
-                  <p className="ap-muted">{data.projects.find((p) => p.id === group.id)?.enabled ? 'Nothing taken yet. Ready tasks assigned to you appear here.' : 'Switched off. Turn it on in Projects.'}</p>
-                </div>
-              ) : (
-                <>
-                  <AgentInbox
-                    className="ap-inbox"
-                    section="Work"
-                    title={group.name}
-                    items={items}
-                    onItemsChange={() => undefined}
-                    columns={INBOX_COLUMNS}
-                    live
-                    disabled={busy}
-                    openLabel="Open task"
-                    expandedId={null}
-                    onItemToggle={(item) => open(item.id)}
-                    onApprove={(item) => void act(() => api.work.resumeTask(group.id, item.id))}
-                    onReject={(item) => open(item.id)}
-                    onOpen={(item) => open(item.id)}
-                  />
-                  {hidden > 0 ? <p className="ap-faint ap-inbox__more">{hidden} older finished {hidden === 1 ? 'task is' : 'tasks are'} not shown. They stay in Usage.</p> : null}
-                  {queued.length > 0 ? (
-                    <ul className="ap-list ap-inbox__queued" aria-label={`${group.name}: queued tasks`}>
-                      {queued.map((row) => (
-                        <li key={row.taskId}>
-                          <Badge variant="neutral">Queued</Badge>
-                          <button type="button" className="ap-need__task" onClick={() => open(row.taskId)} aria-label={`Open ${row.taskId}`}>
-                            <strong>{row.taskId}</strong> <span className="ap-muted">{row.title}{row.reason ? `: ${row.reason}` : ''}</span>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
-                </>
-              )}
-            </section>
-          )
-        })
-      )}
     </>
+  )
+
+  if (!open && listed.length === 0 && !running) {
+    return (
+      <Page head={head} split>
+        <div className="ap-list ap-list--start">{list}</div>
+        {wide ? (
+          <aside className="ap-detail ap-detail--quiet" aria-label="How a task runs">
+            <h2>What happens to each task</h2>
+            <TaskPath />
+          </aside>
+        ) : null}
+      </Page>
+    )
+  }
+  return (
+    <Page head={head} split>
+      {wide || !task ? <div className="ap-list">{list}{running && listed.length === 0 ? <EmptyState className="ap-empty" variant="bare" title="No tasks yet" description="Ready tasks assigned to you appear here when they are taken." /> : null}</div> : null}
+      {open ? (
+        <TaskPage
+          key={`${open.projectId}/${open.taskId}`}
+          row={data.tasks.find((t) => same(t, open))}
+          wanted={open}
+          tasks={data.tasks}
+          project={data.projects.find((p) => p.id === open.projectId)}
+          paused={data.paused}
+          go={go}
+          onChanged={() => void board.reload()}
+        />
+      ) : wide ? <div className="ap-detail" /> : null}
+    </Page>
+  )
+}
+
+/** One task of the list. Its reason is cut to two lines only while the whole of it is a press away in the pane next to it. */
+function TaskLine({ row, project, current, whole, onOpen }: { row: TaskRow; project: string | undefined; current: boolean; whole: boolean; onOpen(): void }) {
+  const status = statusOf(row)
+  const moment = momentOf(row)
+  return (
+    <li>
+      <button type="button" className="ap-taskrow" aria-current={current || undefined} data-group={groupOf(row)} onClick={onOpen}>
+        <span className="ap-taskrow__title">{row.title}</span>
+        <span className="ap-taskrow__moment">{moment}</span>
+        <span className="ap-taskrow__meta">
+          <State tone={status.tone}>{status.label}</State>
+          {[shownId(row.taskId), project, row.pullRequest ? `#${row.pullRequest.number}` : undefined].filter(Boolean).map((part) => <span key={part}>{part}</span>)}
+        </span>
+        {row.reason && groupOf(row) === 'needs-you' ? <span className="ap-taskrow__reason" data-whole={whole || undefined}>{row.reason}</span> : null}
+      </button>
+    </li>
+  )
+}
+
+/** What is missing before the first task runs by itself, each line with its button. Everything here is read from what is stored: nothing is tested or sent. */
+function GetStarted({ projects, go }: { projects: readonly ProjectCard[]; go(route: Route): void }) {
+  const facts = useLoad(async () => {
+    const [checks, statuses, settings] = await Promise.all([api.app.doctor(), api.integrations.status(), api.settings.get()])
+    return { checks, statuses, settings }
+  }, [projects])
+  if (facts.error) return <ErrorNote title="Could not read what is set up" onRetry={() => void facts.reload()}>{facts.error}</ErrorNote>
+  if (!facts.data) return <Loading label="Loading what is set up" lines={4} />
+  const steps = startSteps({ ...facts.data, projects })
+  const next = steps.find((s) => !s.done)
+  const left = steps.filter((s) => !s.done).length
+  return (
+    <Section title={projects.length === 0 ? 'No projects yet' : 'Get started'} hint={`Autopilot takes the tasks assigned to you, does the work and opens the pull request. ${left} ${left === 1 ? 'step' : 'steps'} left before the first one.`}>
+      <ol className="ap-steps">
+        {steps.map((s) => (
+          <li key={s.id} className="ap-item" data-done={s.done || undefined} aria-current={s === next ? 'step' : undefined}>
+            <span className="ap-steps__mark" aria-hidden="true">{s.done ? <CircleCheck /> : <Circle />}</span>
+            <div className="ap-item__text">
+              <span className="ap-item__label">{s.label}{s.done ? <span className="sr-only"> (done)</span> : null}</span>
+              {s.done ? null : <span className="ap-item__hint">{s.hint}</span>}
+            </div>
+            {s.done ? null : <div className="ap-item__control"><Button variant={s === next ? 'primary' : 'secondary'} onClick={() => go(s.route)}>{s.action}</Button></div>}
+          </li>
+        ))}
+      </ol>
+    </Section>
   )
 }

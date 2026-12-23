@@ -7,12 +7,12 @@ import { useCatalog } from '@/state/catalog'
 import { Callout } from '@/components/Callout'
 
 interface Props {
-  /** The factory's switched-off defaults. */
+  /** The defaults this project switched off. */
   disabled: readonly string[]
   onChange(disabled: string[]): void
 }
 
-/** The app-wide ignore list as chips; clicking one switches it off (or back on) for this factory only. */
+/** The app-wide ignore list as chips; clicking one switches it off (or back on) for this project only. */
 export function DefaultIgnores({ disabled, onChange }: Props) {
   const list = useCatalog((s) => s.settings.data?.contextIgnore) ?? BUILTIN_CONTEXT_IGNORE
   const [expanded, setExpanded] = useState(false)
@@ -33,7 +33,7 @@ export function DefaultIgnores({ disabled, onChange }: Props) {
                 type="button"
                 className={`default-chip${isOff ? ' is-off' : ''}${secret ? ' is-secret' : ''}`}
                 aria-pressed={isOff}
-                title={isOff ? `${pattern} is not ignored in this factory. Click to ignore it again.` : `Click to stop ignoring ${pattern} in this factory.`}
+                title={isOff ? `${pattern} is not ignored in this project. Click to ignore it again.` : `Click to stop ignoring ${pattern} in this project.`}
                 onClick={() => toggle(pattern)}
               >
                 {secret ? <Icon name="lock" size={11} /> : null}
@@ -49,14 +49,13 @@ export function DefaultIgnores({ disabled, onChange }: Props) {
         </button>
       ) : null}
       <p className="field__hint">
-        Click an entry to let it into this factory's context.{' '}
-        <button type="button" className="link-button" onClick={() => navigate({ page: 'settings', section: 'context' })}>Edit the defaults in Settings</button>
+        Never sent to the model. Click an entry to allow it in this project.{' '}
+        <button type="button" className="link-button" onClick={() => navigate({ page: 'settings', section: 'runs' })}>Change the list for every project</button>
       </p>
       {exposed.length > 0 ? (
         <Callout tone="warning" role="status" icon={<Icon name="alert" size={16} />}>
-            Credential files such as <code>{exposed.slice(0, 4).join(' ')}</code> are no longer ignored here. If you include one, its contents are sent to the model.
-          
-</Callout>
+          Credential files such as <code>{exposed.slice(0, 4).join(' ')}</code> are no longer ignored here. If you include one, its contents are sent to the model.
+        </Callout>
       ) : null}
     </div>
   )

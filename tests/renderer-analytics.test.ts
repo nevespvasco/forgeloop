@@ -73,12 +73,12 @@ describe('saved views', () => {
     expect(removeView(views, 'n19')).toHaveLength(11)
   })
   it('names a view from its filters', () => {
-    expect(describeFilters({ ...base, status: 'awaiting-approval', factoryId: 'f', query: 'login' }, () => 'Feature builder', () => undefined)).toBe('Awaiting approval · Feature builder · “login”')
+    expect(describeFilters({ ...base, status: 'awaiting-approval', factoryId: 'f', query: 'login' }, () => 'Feature builder', () => undefined)).toBe('Needs you · Feature builder · “login”')
     expect(describeFilters(base, () => undefined, () => undefined)).toBe('All runs')
   })
 })
 
-import { clampWidth, parseWidth, widthAfterKey } from '../src/renderer/src/lib/splitter'
+import { clampWidth, parseWidth } from '../src/renderer/src/lib/splitter'
 
 describe('splitter', () => {
   it('clamps and falls back', () => {
@@ -88,24 +88,5 @@ describe('splitter', () => {
     expect(parseWidth(null, 300, 700, 420)).toBe(420)
     expect(parseWidth('abc', 300, 700, 420)).toBe(420)
     expect(parseWidth('9999', 300, 700, 420)).toBe(700)
-  })
-  it('moves with the keyboard', () => {
-    expect(widthAfterKey(400, 'ArrowRight', 300, 700)).toBe(424)
-    expect(widthAfterKey(310, 'ArrowLeft', 300, 700)).toBe(300)
-    expect(widthAfterKey(400, 'Home', 300, 700)).toBe(300)
-    expect(widthAfterKey(400, 'End', 300, 700)).toBe(700)
-    expect(widthAfterKey(400, 'x', 300, 700)).toBeUndefined()
-  })
-})
-
-import { placeBelow } from '../src/renderer/src/lib/placement'
-
-describe('placeBelow', () => {
-  const vp = { width: 1000, height: 600 }
-  it('goes below, flips above when there is no room and stays inside the window', () => {
-    expect(placeBelow({ left: 100, top: 100, width: 50, height: 20 }, { width: 200, height: 100 }, vp)).toEqual({ left: 100, top: 128 })
-    expect(placeBelow({ left: 100, top: 560, width: 50, height: 20 }, { width: 200, height: 100 }, vp).top).toBe(452)
-    expect(placeBelow({ left: 950, top: 100, width: 50, height: 20 }, { width: 200, height: 100 }, vp).left).toBe(792)
-    expect(placeBelow({ left: -50, top: 100, width: 50, height: 20 }, { width: 200, height: 100 }, vp).left).toBe(8)
   })
 })

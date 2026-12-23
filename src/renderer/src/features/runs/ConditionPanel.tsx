@@ -1,53 +1,38 @@
-import { useState } from 'react'
 import type { StepRun } from '@shared/domain'
-import { api } from '@/api'
 import { Button } from '@/components/Button'
-import { Icon } from '@/components/Icon'
-import { errorMessage } from '@/lib/errors'
-import { toast } from '@/state/toasts'
-
-interface Props {
-  runId: string
-  step: StepRun
-}
-
-type Busy = 'yes' | 'no'
+import { Gate } from './Gate'
+import { useGateAnswer } from './gateAnswer'
 
 /**
- * The AI was not sure, or could not answer, about a judged condition (ADR-0066). For a step, *Run it* approves and *Skip it*
- * rejects; for a loop, *Stop the loop* approves and *Keep going* rejects. Neither choice stops the run.
+ * The AI was not sure, or could not answer, about a judged condition (ADR-0066). For a step, *Run the step* approves and *Skip the
+ * step* rejects; for a loop, *Finish the loop* approves and *Do another round* rejects. Neither choice stops the run.
  */
-export function ConditionPanel({ runId, step }: Props) {
+export function ConditionPanel({ runId, step }: { runId: string; step: StepRun }) {
   const isLoop = step.kind === 'loop'
-  const [busy, setBusy] = useState<Busy>()
-  const send = async (kind: Busy): Promise<void> => {
-    setBusy(kind)
-    try {
-      await api.runs.resolveApproval(runId, step.path, kind === 'yes' ? { action: 'approve' } : { action: 'reject' })
-    } catch (error) {
-      toast.error('Could not send your answer', errorMessage(error))
-      setBusy(undefined)
-    }
-  }
+  const { busy, error, send } = useGateAnswer<'yes' | 'no'>(runId, step.path)
   return (
-    <section className="approval" aria-label="Decide a condition">
-      <div className="approval__head">
-        <Icon name="diamond" size={16} />
-        <strong>{isLoop ? 'The AI is not sure the loop is done' : 'The AI is not sure this step should run'}</strong>
-        <span className="muted">The run is paused until you decide. Neither choice stops the run.</span>
-      </div>
-      <pre className="approval__command-text" role="region" tabIndex={0} aria-label="What the AI was asked">
+    <Gate
+      label="Decide a condition"
+      icon="diamond"
+      title={isLoop ? 'Is this loop done? The AI is not sure' : 'Should this step run? The AI is not sure'}
+      note="The run waits for your answer. Neither choice stops it."
+      busy={busy !== undefined}
+      error={error}
+      actions={
+        <>
+          <span className="spacer" />
+          <Button loading={busy === 'no'} disabled={busy === 'yes'} onClick={() => void send('no', { action: 'reject' })}>
+            {isLoop ? 'Do another round' : 'Skip the step'}
+          </Button>
+          <Button variant="primary" loading={busy === 'yes'} disabled={busy === 'no'} onClick={() => void send('yes', { action: 'approve' })}>
+            {isLoop ? 'Finish the loop' : 'Run the step'}
+          </Button>
+        </>
+      }
+    >
+      <pre className="approval__text" role="region" tabIndex={0} aria-label="What the AI was asked">
         {step.pendingCommand?.text || '(nothing shown)'}
       </pre>
-      <div className="approval__actions">
-        <span className="spacer" />
-        <Button loading={busy === 'no'} disabled={busy === 'yes'} onClick={() => void send('no')}>
-          {isLoop ? 'Keep going' : 'Skip the step'}
-        </Button>
-        <Button variant="primary" loading={busy === 'yes'} disabled={busy === 'no'} onClick={() => void send('yes')}>
-          {isLoop ? 'Stop the loop' : 'Run the step'}
-        </Button>
-      </div>
-    </section>
+    </Gate>
   )
 }

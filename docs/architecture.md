@@ -200,11 +200,11 @@ start ─► RunManager.launch
 * **Ordering**: `RunManager.record` serialises persistence per run, so event `seq` matches delivery order,
   even when parallel children emit concurrently. Persisted events have gap-free `seq`; ephemeral stream deltas
   are not persisted.
-* **Run view**: the renderer folds events into the run (`lib/runReducer.ts`) and draws it twice: a stage strip
-  (`lib/stages.ts`, one card per top-level step with status, time and model) above the step timeline
-  (`lib/timeline.ts`). A card for a step that has not started shows the model the resolver would pick now, marked
-  *expected*, from the run's frozen factory and app mapping, today's default provider and the run-level override
-  recovered from a step that already resolved through it. The engine still decides when the step starts.
+* **Run view**: the renderer folds events into the run (`lib/runReducer.ts`) and draws one list of steps (`RunSteps.tsx`, from
+  `lib/timeline.ts` and `lib/stages.ts`), each row with its status, time and model; what waits for an answer, a failure or the
+  proposed files sit above it. A step that has not started shows the model the resolver would pick now, marked *expected*, from the
+  run's frozen factory and app mapping, today's default provider and the run-level override recovered from a step that already
+  resolved through it. The engine still decides when the step starts.
 
 ### 5b. Command and parallel steps
 
@@ -438,7 +438,7 @@ Most OpenAI-style services need no code at all: add a custom *OpenAI-compatible*
 
 * `{{files}}` = directory tree + selected files, capped at a byte budget, skipping dependency/build folders,
   lockfiles, credential files (`.env*`, keys) and binaries, never following symlinks, and re-checking `realpath` before
-  each read. The skipped names are an editable ignore list: the app-wide one in Settings → Context, minus the entries a
+  each read. The skipped names are an editable ignore list: the app-wide one in Settings → Runs, minus the entries a
   factory switched off, plus the factory's own `exclude` ([ADR-0030](adr/0030-context-ignore-defaults.md)). The inspector
   alerts when an included file looks like it holds credentials.
 * **`project.tree` and `project.search`** list and find files for the project page under the same ignore rules as the
@@ -468,7 +468,8 @@ Most OpenAI-style services need no code at all: add a custom *OpenAI-compatible*
   decides what a step gets; `providers/command-access.ts` turns it into `--settings` permission rules. What the rules do not
   settle is sent to the user through a private bridge: the CLI starts `out/main/approval-bridge.mjs` as an MCP server, which
   forwards each question over a unix socket (`providers/approval-bridge/server.ts`, a `0700` folder, a token) to the engine's
-  `command` gate. Allow lets the call go ahead; Deny is told to the model and the step carries on. Schedule and CI runs get
+  `command` gate. Allow lets the call go ahead; Deny is told to the model and the step carries on.
+  The gate judges and shows the whole text of a request, and refuses one too long to read (`policy/ask-text.ts`). Schedule and CI runs get
   this only when the factory sets `unattendedCommandAccess`.
 * **No folder**: building `{{files}}` and running a command fail the step, `{{diff}}` is empty and artifacts cannot be
   applied. The renderer surfaces this up front ([ADR-0024](adr/0024-project-folder-first.md)): a new factory opens on the
@@ -761,7 +762,7 @@ electron-updater behind `HostUpdater` ([ADR-0038](adr/0038-the-app-updates-itsel
 `settings.checkForUpdates` on (the default) it checks 15 s after launch and every 24 h while the app is open; "Check now"
 always works. A newer version downloads in the background and is verified against the sha512 in the release's
 `latest-*.yml`. The state (`idle` → `checking` → `up-to-date` | `downloading` → `ready` | `manual` | `error`) is pushed to
-the renderer on the `factory:update` channel and shown in Settings → About and, once ready, in the sidebar.
+the renderer on the `factory:update` channel and shown in Settings → General and, once ready, in the sidebar.
 `updates.install()` quits and installs, and is refused while a run is in progress. The AppImage and a signed macOS app also
 install a staged update when they quit; a .deb waits for the button because `dpkg` needs the user's password. A macOS
 copy without a Developer ID signature skips Squirrel: on the button, `main/mac-self-install.ts` extracts the verified zip
@@ -769,6 +770,12 @@ next to the bundle with `ditto`, checks the bundle id and version, swaps the bun
 ([ADR-0081](adr/0081-unsigned-macos-builds-replace-their-own-bundle.md)). When it cannot (folder not writable, run from
 the disk image) it throws `InPlaceInstallUnavailable` and the state becomes `manual`.
 Development builds, unpacked folders and `FORGELOOP_DISABLE_UPDATES=1` report `unsupported` and never check.
+
+### 8e. Closing with unsaved edits
+
+The page reports what is unsaved on `factory:unsaved` (`features/shell/unsavedSync.ts`, and `lib/unsaved.ts` in the Autopilot edition: fixed words only), and `main/leave-guard.ts` asks before the
+window closes, the app quits or an update installs ([ADR-0179](adr/0179-the-app-asks-before-it-closes-with-unsaved-edits.md)). It asks before
+`services.shutdown()`, so Cancel leaves the runs going. "Start over" releases the guard: its restart is never held back.
 
 ### Projects
 
@@ -785,7 +792,7 @@ Archiving and cleaning up ([ADR-0044](adr/0044-archiving-and-cleaning-up.md)): a
 the factory it froze, so a project's runs can be found after the factory is gone. `removeFactory` and `projects.delete`
 (in `createAppServices`) delete or archive the runs first and refuse while one is active; `runs.archive` and
 `runs.deleteMany` skip active runs and report `{ done, skipped }`. The scheduler is given only factories that are not
-archived, and `RunManager.start` refuses an archived one. The sidebar tree and the History selection are built from the
+archived, and `RunManager.start` refuses an archived one. The sidebar's factories and the History selection are built from the
 pure helpers in `renderer/lib/projectTree.ts`.
 
 ## 9. Storage layout

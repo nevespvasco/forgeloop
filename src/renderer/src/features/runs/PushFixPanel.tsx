@@ -45,7 +45,7 @@ export function PushFixPanel({ run }: { run: Run }) {
   if (!pr || !projectPath) return null
   if (loadError) {
     return (
-      <section className="artifacts" aria-label="Push">
+      <section className="run-card run-card--line" aria-label="Push">
         <ErrorState compact title="Could not check whether the fix was pushed" message={loadError} onRetry={() => setAttempt((n) => n + 1)} />
       </section>
     )
@@ -54,11 +54,9 @@ export function PushFixPanel({ run }: { run: Run }) {
   if (!committed) return null
   if (pushed) {
     return (
-      <section className="artifacts" aria-label="Push">
-        <div className="artifacts__head">
-          <Badge tone="success" icon="check">Pushed</Badge>
-          <span className="faint">{pushed.repo} · <code>{pushed.branch}</code> · {shortSha(pushed.sha)}</span>
-        </div>
+      <section className="run-card run-card--line" aria-label="Push">
+        <Badge tone="success" icon="check">Pushed</Badge>
+        <span className="muted">{pushed.repo} · <code>{pushed.branch}</code> · {shortSha(pushed.sha)}</span>
       </section>
     )
   }
@@ -83,13 +81,10 @@ export function PushFixPanel({ run }: { run: Run }) {
   }
 
   return (
-    <section className="artifacts" aria-label="Push">
-      <div className="artifacts__head">
-        <h3 className="artifacts__title"><Icon name="upload" size={16} /> Push the fix</h3>
-        <span className="spacer" />
-        <span className="faint">Committed here, not on GitHub yet.</span>
-        <Button size="sm" variant="primary" icon="upload" loading={busy} onClick={() => void push()}>Push to the pull request…</Button>
-      </div>
+    <section className="run-card run-card--line" aria-label="Push">
+      <Icon name="upload" size={18} />
+      <span className="run-card__grow"><strong>Push the fix</strong> <span className="muted">It is committed here, not on GitHub yet.</span></span>
+      <Button variant="primary" loading={busy} onClick={() => void push()}>Push to the pull request…</Button>
     </section>
   )
 }

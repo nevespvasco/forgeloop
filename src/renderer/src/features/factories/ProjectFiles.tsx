@@ -32,7 +32,7 @@ export function ProjectFiles({ projectPath, context, revision, onRefresh, onTogg
   return (
     <div className="project-files">
       <div className="project-files__toolbar">
-        <SearchField wrapperClassName="project-files__search" aria-label="Search project files" placeholder="Search by name, path or glob (*.ts)" value={query} onValueChange={setQuery} spellCheck={false} />
+        <SearchField wrapperClassName="project-files__search" aria-label="Search project files" placeholder="Search files, or *.ts" value={query} onValueChange={setQuery} spellCheck={false} />
         <IconButton icon="refresh" label="Refresh project files" size="sm" onClick={onRefresh} />
       </div>
       {text ? (
@@ -81,12 +81,12 @@ function SearchResults({ projectPath, query, scope, include, revision, onToggle 
         <span className="faint">{pluralize(data.matches.length, 'match', 'matches')}{data.truncated ? ' (showing the first ones; narrow the search)' : ''}</span>
         {glob ? (
           <button type="button" className="link-button" disabled={include.includes(query)} onClick={() => onToggle(query)}>
-            {include.includes(query) ? 'Pattern is in the include list' : 'Add as include pattern'}
+            {include.includes(query) ? 'This pattern is chosen' : 'Choose everything that matches'}
           </button>
         ) : null}
       </div>
       {data.matches.length === 0 ? (
-        <EmptyState compact icon="search" title="No files match" description="Ignored files and folders are not searched. Switch a default off to find them." />
+        <EmptyState compact icon="search" title="No files match" description="Ignored files and folders are not searched." />
       ) : (
         <ul className="tree" role="list" aria-label="Search results">
           {data.matches.map((match) => {
@@ -99,7 +99,7 @@ function SearchResults({ projectPath, query, scope, include, revision, onToggle 
                     role="checkbox"
                     aria-checked={selected}
                     className={`tree__check${selected ? ' is-on' : ''}`}
-                    title={selected ? 'Remove from context' : 'Add to context'}
+                    title={selected ? 'Do not send to the model' : 'Send to the model'}
                     aria-label={`Include ${match.path}`}
                     onClick={() => onToggle(match.path)}
                   >

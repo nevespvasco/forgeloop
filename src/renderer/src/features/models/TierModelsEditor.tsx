@@ -13,7 +13,7 @@ import './models.css'
 interface Props {
   value: TierModels | undefined
   onChange(next: TierModels | undefined): void
-  /** What an unset row falls back to, e.g. "Provider’s model for the tier". */
+  /** What an unset row falls back to, e.g. "Default provider". */
   inheritLabel: string
   /** Heading id the rows are labelled by. */
   labelledBy: string
@@ -31,22 +31,22 @@ export function TierModelsEditor({ value, onChange, inheritLabel, labelledBy }: 
   const applyRecommended = async (): Promise<void> => {
     const preset = recommendedTierModels(providers, defaultProviderId)
     if (preset.providers.length === 0) {
-      toast.error('No provider for the recommended tiers', preset.message)
+      toast.error('No provider for the recommended models', preset.message)
       return
     }
-    const ok = await confirm({ title: 'Apply the recommended tier mapping?', message: describeTierPreset(preset, providers), confirmLabel: 'Apply' })
+    const ok = await confirm({ title: 'Use the recommended models?', message: describeTierPreset(preset, providers), confirmLabel: 'Apply' })
     if (ok) onChange(cleanTierModels({ ...(value ?? {}), ...preset.mapping }))
   }
 
   const clearAll = async (): Promise<void> => {
-    const ok = await confirm({ title: 'Clear the tier mapping?', message: 'Steps go back to the provider’s model for their tier.', confirmLabel: 'Clear', danger: true })
+    const ok = await confirm({ title: 'Clear these models?', message: 'Every level goes back to the factory’s provider, or the default one.', confirmLabel: 'Clear', danger: true })
     if (ok) onChange(undefined)
   }
 
   return (
     <div className="kind-models">
       <div className="kind-models__actions">
-        <Button size="sm" icon="sparkles" onClick={() => void applyRecommended()}>Apply recommended…</Button>
+        <Button size="sm" icon="sparkles" onClick={() => void applyRecommended()}>Use recommended…</Button>
         <span className="spacer" />
         <Button size="sm" variant="danger" disabled={mapped === 0} onClick={() => void clearAll()}>Clear all…</Button>
       </div>

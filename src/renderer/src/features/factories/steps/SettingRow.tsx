@@ -1,11 +1,10 @@
 import { createContext, useContext, useId, useState, type ReactNode } from 'react'
-import { ToggleSwitch } from '@/components/Fields'
 import { Icon, type IconName } from '@/components/Icon'
 import { Collapse } from 'aifactory-ui'
 
 /*
- * The one pattern for every optional setting of a step: a line that names the setting and says its current value in plain
- * words. Open it to change it (one row open at a time), or, for a plain on/off, flip the switch on the line itself.
+ * An optional setting inside "Run the app": a line that names it and says its current value in plain words. Open it to change it (one row
+ * open at a time). A step's own settings use components/MoreOptions.tsx.
  */
 
 interface GroupState {
@@ -59,30 +58,6 @@ export function SettingRow({ icon, label, value, issue, children }: RowProps) {
           {children}
         </div>
       </Collapse>
-    </li>
-  )
-}
-
-interface SwitchRowProps {
-  icon: IconName
-  label: string
-  value: string
-  checked: boolean
-  onChange(checked: boolean): void
-  disabled?: boolean
-}
-
-/** A setting that is just on or off: the switch sits on the line. */
-export function SettingSwitch({ icon, label, value, checked, onChange, disabled }: SwitchRowProps) {
-  const labelId = useId()
-  return (
-    <li className="setting setting--switch">
-      <div className="setting__head setting__head--static">
-        <Icon name={icon} size={15} className="setting__icon" />
-        <span className="setting__label" id={labelId}>{label}</span>
-        <span className="setting__value">{value}</span>
-        <ToggleSwitch checked={checked} aria-labelledby={labelId} disabled={disabled} onChange={onChange} />
-      </div>
     </li>
   )
 }

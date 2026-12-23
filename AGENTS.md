@@ -109,7 +109,7 @@ Persisted shapes change **additively** (optional fields or Zod defaults). Breaki
 * **Command access** (Claude CLI only; ADR-0034): `commandAccess` and `unattendedCommandAccess` are never exported, never in a
   committed flow file, and reset on every import. The ask-first list wins at every level, so never use `bypassPermissions`.
   The approval bridge fails closed: its socket lives in a `0700` folder, every question carries the token, and an
-  error or a missing answer is a denial. Entries go through `isValidCommandPattern` before they reach a permission rule.
+  error or a missing answer is a denial. A request is judged on its whole text and shown whole; one over `MAX_ASK_TEXT` is refused in `commandGate`, never cut. Entries go through `isValidCommandPattern` before they reach a permission rule.
 * **ACP agents** ([ADR-0053](docs/adr/0053-acp-client-provider.md)): everything an agent sends is hostile and goes through `core/providers/acp/schemas.ts`
   (caps, control characters removed, unknown shapes dropped). Every permission question goes through `decide`; the agent is only ever
   answered `allow_once` or `reject_once` ("always" lives in the app, per run); an unreadable or unanswerable question is a refusal.
@@ -231,6 +231,8 @@ the edition (`autonomousPolicy`, `createAppServices(..., extend)`); `core/policy
 * Renderer: zustand stores live behind `state/hot.ts` helpers so hot reload cannot duplicate them; every screen needs
   loading, empty and error states, keyboard access and aria labels; colours, type sizes and spacing come from
   `styles/tokens.css`, and the accent is only for what the user can act on ([ADR-0019](docs/adr/0019-renderer-visual-system.md)). Buttons, title bars and menus follow one order: destructive far left, primary far right, Delete… last in a menu ([ADR-0079](docs/adr/0079-order-of-actions.md)).
+  In the assisted app nothing is reachable only on hover, by a key or in the palette, a consequence is never in a tooltip or cut, a setting lives in one place, and
+  the ⋯ of a factory or a project comes from `useFactoryMenu` / `projectMenuItems` ([ADR-0177](docs/adr/0177-nothing-hidden-one-purpose-per-screen.md)).
 * Tests use fake providers, local mock servers, fake CLIs and temp directories. Never call a real model, a real
   account or the network. Git tests use real temp repositories and skip if git is missing.
 * Commits are small and reference the issue (`feat(core): … (#32)`). Work is tracked in GitHub issues.

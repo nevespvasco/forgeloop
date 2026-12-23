@@ -7,7 +7,7 @@ import type { ToolKind } from '../policy/decide'
 export interface PermissionAsk {
   /** The tool, e.g. `Bash`. */
   tool: string
-  /** One readable line: the shell command for `Bash`, a short summary of the input for other tools. Capped. */
+  /** The shell command for `Bash`, the path, URL or input for other tools. As it was sent and never cut: the gate judges all of it. Untrusted. */
   text: string
   /** What the agent says the call does (ACP). Unset for the Claude CLI, whose tool names the app maps itself. */
   toolKind?: ToolKind
