@@ -170,7 +170,7 @@ try {
   for (const name of ['Task', 'Steps', 'Models', 'Skills', 'Settings']) await page.getByRole('tab', { name, exact: true }).waitFor({ timeout: 5000 })
   if ((await page.getByRole('tab', { name: /^(Basics|Project|Design|Context|Setup|Run|Model strategy|Safety and budget|Schedule)$/ }).count()) !== 0) throw new Error('a retired tab is still there: name, description and project are settled when a factory is created (ADR-0046)')
   await page.getByRole('tab', { name: 'Task', exact: true }).click()
-  if ((await page.locator('.setup-tab').getByRole('heading', { name: /^Project/ }).count()) !== 0) throw new Error('the setup must not show the project (ADR-0046)')
+  if ((await page.locator('#workspace-panel-task').getByRole('heading', { name: /^Project/ }).count()) !== 0) throw new Error('the setup must not show the project (ADR-0046)')
   await page.getByRole('button', { name: /(Set up|Add steps) with AI/ }).waitFor({ timeout: 5000 })
   if ((await page.getByText('Provider for this run').count()) !== 0) throw new Error('the Task tab must not offer a provider for this run (ADR-0047)')
   // Names are unique per project and can be changed (ADR-0047).
@@ -226,9 +226,13 @@ try {
 
   // 4. Apply the proposed file through the UI, with its step open.
   const firstStep = page.locator('.run-steps [data-step-id] > div > button').first()
-  if ((await firstStep.getAttribute('aria-expanded')) !== 'true') await firstStep.click()
+  await firstStep.click()
   await sleep(400)
-  await shot('03b-expanded')
+  if ((await firstStep.getAttribute('aria-current')) !== 'true') throw new Error('a chosen step is not marked in the list')
+  await page.getByRole('region', { name: 'Step', exact: true }).getByText('src/greet.ts').first().waitFor({ timeout: 5000 })
+  await shot('03b-step-open')
+  const backToSteps = page.getByRole('button', { name: 'Back', exact: true })
+  if (await backToSteps.isVisible()) await backToSteps.click() // one pane at a time in a narrow window
   const apply = page.getByRole('button', { name: /apply/i }).first()
   await apply.click()
   const confirm = page.getByRole('button', { name: /^(apply|confirm|overwrite|create)/i }).last()
@@ -391,7 +395,7 @@ try {
   await page.evaluate(() => (location.hash = '#/'))
   await page.getByRole('region', { name: 'Needs you' }).waitFor({ timeout: 5000 })
   await page.evaluate(() => (location.hash = '#/needs-you'))
-  await page.getByRole('region', { name: 'Waiting for your answer' }).getByText(pending.command).first().waitFor({ timeout: 5000 })
+  await page.getByRole('region', { name: 'Answer', exact: true }).getByText(pending.command).first().waitFor({ timeout: 5000 })
   await shot('08b-needs-you')
   await page.evaluate((hash) => (location.hash = hash), hashBefore)
   await api('runs.resolveApproval', cmdRun, pending.path, { action: 'approve' })
@@ -436,7 +440,7 @@ try {
     throw new Error(`device run: ${deviceDone.status} ${JSON.stringify(b)}`)
   const deviceEvents = await api('runs.events', deviceRun)
   if (!deviceEvents.some((e) => e.type === 'device.ready' && e.path === 'b')) throw new Error('no device.ready event')
-  await api('factories.delete', onBrowser.id) // the sidebar lists only the most recent factories; later UI steps look for older ones
+  await api('factories.delete', onBrowser.id)
   log('command step ran on a browser target')
 
   // 6c3. A device step (ADR-0036): half-filled or pointed at an emulator this machine does not have, it fails clearly and
@@ -576,7 +580,7 @@ try {
   const suggested = await api('factories.suggestCommands', withAccess.id)
   if (!Array.isArray(suggested) || !suggested.includes('git status') || suggested.some((c) => /[()*\n]/.test(c))) throw new Error(`suggestions: ${JSON.stringify(suggested)}`)
   await api('factories.save', { ...flaky, commandAccess: undefined, unattendedCommandAccess: undefined })
-  await api('factories.delete', accessImport.id) // keeps the sidebar's recent list as the later steps expect
+  await api('factories.delete', accessImport.id)
   log('command access: stored, not exported, reset on import, suggestions ok')
 
   // 6f2. Autonomy policy (ADR-0052) crosses the bridge: a partial one is filled and stored clamped to asking in the assisted
@@ -669,7 +673,7 @@ try {
   const fromTpl = await api('factories.createFromTemplate', tpl.id, undefined, mainProject.id)
   if (fromTpl.trustCommands || fromTpl.schedule || fromTpl.templateId !== tpl.id) throw new Error(`template use kept trust or schedule: ${JSON.stringify(fromTpl)}`)
   if ((await api('templates.update', tpl.id, { name: 'Renamed' })).name !== 'Renamed') throw new Error('template rename')
-  await api('factories.delete', fromTpl.id) // keeps the sidebar's recent list as the later steps expect
+  await api('factories.delete', fromTpl.id)
   await api('templates.delete', tpl.id)
   if ((await api('templates.list')).some((t) => t.id === tpl.id)) throw new Error('template not deleted')
   log('custom template saved, used untrusted, renamed and deleted')
@@ -755,7 +759,7 @@ try {
   log('levels: a level of your own and a built-in preset’s models decide a run, stay out of exports, and show in Settings → Models')
   await api('settings.set', { savedPresets: undefined })
   await api('settings.set', { providerTierModels: undefined })
-  await api('factories.delete', strategic.id) // keeps the sidebar's recent list as the later steps expect
+  await api('factories.delete', strategic.id)
   log('model strategy: provider tier tables, factory tier rows, single model, frozen on the run, shown in the UI')
 
   // 6f2f. Tiers (ADR-0037): a step's tier picks the model through the provider's tier table, a loop escalates its later passes to
@@ -781,7 +785,7 @@ try {
   await api('planner.suggestTiers', { steps: [{ id: 'x', title: 'x', kind: 'not-a-kind', prompt: '' }] }).catch(() => (refused = true))
   if (!refused) throw new Error('suggestTiers accepted a malformed request')
   await api('settings.set', { providerTierModels: undefined })
-  await api('factories.delete', tiered.id) // keeps the sidebar's recent list as the later steps expect
+  await api('factories.delete', tiered.id)
   log('tiers: step tier and loop escalation picked through the provider tier table, frozen on the run, steps rated over the bridge')
 
   // 6f2c. Projects (ADR-0043): a saved project's folder and files reach the factories in it, what a factory changes stays on
@@ -888,12 +892,10 @@ try {
   await page.evaluate(() => (location.hash = '#/factories'))
   await page.reload()
   await page.waitForLoadState('domcontentloaded')
-  const treeProject = page.locator('.ptree__project', { hasText: 'E2E project' }).first()
-  await treeProject.waitFor({ timeout: 5000 }).catch(async (e) => {
-    throw new Error(`${e.message}\nsidebar: ${await page.locator('aside').first().innerText().catch((x) => String(x))}\nprojects: ${JSON.stringify((await api('projects.list')).map((p) => p.name))}`)
-  })
-  await page.getByRole('list', { name: 'Factories in E2E project' }).getByText('E2E tidy').waitFor({ timeout: 5000 })
-  await shot('09d-project-tree')
+  await page.getByRole('switch', { name: 'Group by project' }).click()
+  await page.getByRole('region', { name: 'E2E project' }).getByText('E2E tidy').waitFor({ timeout: 5000 })
+  await page.getByRole('switch', { name: 'Group by project' }).click()
+  await shot('09d-factories-by-project')
   // Home (ADR-0082, ADR-0087): the app opens on a conversation; a sentence becomes a draft to review, and nothing exists until Create.
   const homeDefault = (await api('settings.get')).defaultProviderId
   await api('settings.set', { defaultProviderId: 'ollama' })
@@ -911,7 +913,7 @@ try {
   await page.waitForURL(/#\/factory\/.+\/steps/, { timeout: 10000 })
   const fromHome = (await api('factories.list')).find((f) => f.task === 'Add retry with backoff to the sync client')
   if (!fromHome || fromHome.steps.length === 0 || !fromHome.projectId || (await api('factories.list')).length !== beforeHome + 1) throw new Error(`factory from Home: ${JSON.stringify(fromHome)}`)
-  await api('factories.delete', fromHome.id) // the sidebar lists only the most recent factories; later UI steps look for older ones
+  await api('factories.delete', fromHome.id)
   await api('settings.set', { defaultProviderId: homeDefault })
   // The Factories board: tabs by state, the project filter and grouping.
   await page.evaluate(() => (location.hash = '#/factories'))
@@ -920,16 +922,15 @@ try {
   await page.getByRole('region', { name: 'E2E project' }).waitFor({ timeout: 5000 })
   await page.getByRole('switch', { name: 'Group by project' }).click()
   log('home conversation drafts a factory and creates it only on Create; the board has its tabs and grouping')
-  // Cmd-click picks several factories in the sidebar; the right-click menu archives them together and they come back from the bridge.
-  const tidyRow = page.getByRole('list', { name: 'Factories in E2E project' }).getByRole('link', { name: 'E2E tidy' })
-  const inTidyRow = page.getByRole('list', { name: 'Factories in E2E project' }).getByRole('link', { name: 'E2E in project' })
-  await tidyRow.click({ modifiers: ['Meta'] })
-  await inTidyRow.click({ modifiers: ['Meta'] })
-  await tidyRow.click({ button: 'right' })
-  await page.getByRole('menuitem', { name: 'Archive 2 factories' }).click()
+  // Select ticks several factories; the bar archives them together and they come back from the bridge.
+  await page.getByRole('button', { name: 'Select', exact: true }).click()
+  await page.getByRole('combobox', { name: 'Project' }).selectOption(tidyProject.id)
+  await page.getByRole('checkbox', { name: /E2E tidy/ }).click()
+  await page.getByRole('checkbox', { name: /E2E in project/ }).click()
+  await page.getByRole('button', { name: 'Archive 2 factories' }).click()
   // exact: the toast stack also keeps a screen-reader copy of the message, with its hint appended (kit 0.7)
   await page.getByText('2 factories archived', { exact: true }).waitFor({ timeout: 5000 })
-  for (const f of [tidy, inTidy]) if (!(await api('factories.get', f.id)).archivedAt) throw new Error(`${f.name} was not archived from the sidebar selection`)
+  for (const f of [tidy, inTidy]) if (!(await api('factories.get', f.id)).archivedAt) throw new Error(`${f.name} was not archived from the selection`)
   for (const f of [tidy, inTidy]) await api('factories.archive', f.id, false)
   await api('factories.archive', tidy.id, true)
   const archivedRefusal = await api('runs.start', { factoryId: tidy.id, input: 'x' }).then(() => 'started', (e) => String(e?.message ?? e))
@@ -976,7 +977,7 @@ try {
   log('daily limits: today per provider, forecast warning on the Task tab, refusal at the limit')
 
   // 6f3c. Allowance (ADR-0069): a Claude CLI that prints stream-json (a transcript captured from the real one) reports its
-  // 5-hour and weekly windows and real token counts; they come back over the bridge and show in Settings → Providers.
+  // 5-hour and weekly windows and real token counts; they come back over the bridge and show on the Usage page.
   const fakeClaude = join(userData, 'claude')
   // The captured transcript has fixed reset times, which pass: a window whose reset is behind us is stale and reads as 0%. The
   // copy the fake CLI prints moves them to the same distance ahead of now (2 h for the 5-hour window, 4 days for the weekly one).
@@ -999,13 +1000,13 @@ try {
   const near = (value, expected) => typeof value === 'number' && Math.abs(value - expected) < 1e-6
   if (allowance?.billing !== 'subscription' || !near(windowsOf['five-hour']?.usedFraction, 0.16) || !near(windowsOf.weekly?.usedFraction, 0.12) || !windowsOf.weekly?.resetsAt)
     throw new Error(`allowance: ${JSON.stringify(allowance)}`)
-  await page.evaluate(() => (location.hash = '#/settings/providers'))
+  await page.evaluate(() => (location.hash = '#/usage'))
   await page.getByText('5-hour window').first().waitFor({ timeout: 5000 })
   await page.getByText('16% used').first().waitFor({ timeout: 5000 })
   await shot('09d-allowance')
   await api('factories.delete', subscribed.id)
   await api('providers.save', { ...claudePlain, enabled: false })
-  log('allowance: the Claude CLI’s 5-hour and weekly windows and real usage came over the bridge and show in Settings')
+  log('allowance: the Claude CLI’s 5-hour and weekly windows and real usage came over the bridge and show on Usage')
 
   // 6f4. Shipped providers are added, not always listed (ADR-0029): Codex is offered until added, and goes back when removed.
   const codexBefore = (await api('providers.list')).find((p) => p.id === 'codex-cli')
@@ -1288,8 +1289,8 @@ try {
     const githubSwitch = page.getByRole('switch', { name: /Use GitHub/ })
     await githubSwitch.waitFor({ timeout: 10000 })
     if (!(await githubSwitch.isChecked())) throw new Error('the GitHub switch does not reflect the saved settings')
-  await page.getByRole('button', { name: 'GitHub settings' }).click()
-  await page.getByText(/Connected as|Token stored/).first().waitFor({ timeout: 10000 }).catch(() => {})
+    await page.getByRole('button', { name: /^GitHub/ }).click()
+    await page.getByText(/Connected as|Token stored/).first().waitFor({ timeout: 10000 }).catch(() => {})
     await shot('11-integrations')
     log('Work inbox and Integrations settings render against the real bridge')
   } finally {
