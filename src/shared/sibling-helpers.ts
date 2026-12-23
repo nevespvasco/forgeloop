@@ -29,10 +29,10 @@ export function missingMessage(name: string): string {
   return `${name} isn't installed on this computer. It is a separate download.`
 }
 
-/** How long the "opening" state shows at least, so a fast answer still reads as an action and the animation can finish a turn. */
-export const SIBLING_MIN_OPENING_MS = 600
+/** How long the "opening" state shows at least, so a fast answer still reads as an action. */
+export const SIBLING_MIN_OPENING_MS = 450
 /** How long "opened" stays before the button rests again. */
-export const SIBLING_OPENED_MS = 1400
+export const SIBLING_OPENED_MS = 700
 
 const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -60,10 +60,10 @@ export function siblingPreviewFlag(search: string, flag: 'missing' | 'fails'): b
   return new RegExp(`[?&]sibling=${flag}(?:&|$)`).test(search)
 }
 
-/** What the button says, for the eye (`label`), for a screen reader (`aria`) and for the live region (`announce`). One place, so the two apps' buttons never drift. */
+/** What the button says, for the eye (`label`), for a screen reader (`aria`) and for the live region (`announce`). The words for the eye never change: the movement says the rest. */
 export function siblingLabels(app: SiblingApp, phase: SiblingPhase): { short: string; label: string; aria: string; announce: string } {
   const short = siblingShortName(app.name)
-  const label = !app.installed ? `Get ${short}` : phase.kind === 'opening' ? 'Opening…' : phase.kind === 'opened' ? 'Opened' : `Open ${short}`
+  const label = !app.installed ? `Get ${short}` : `Open ${short}`
   const announce = phase.kind === 'opening' ? `Opening ${app.name}` : phase.kind === 'opened' ? `${app.name} opened` : ''
   return { short, label, aria: app.installed ? `Open ${app.name}` : `${app.name} is not installed`, announce }
 }

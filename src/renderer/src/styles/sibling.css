@@ -1,6 +1,6 @@
 /* ---- The switch to the other app (used by both apps: features/shell/SiblingButton.tsx and the Autopilot's components/SiblingButton.tsx, ADR-0111) ----
-   A round button with the other app's mark. The box in the sidebar keeps the size of one control; the pill inside it is drawn
-   over its neighbours and widens to the left on hover, focus and while the other app starts. */
+   A round button with the other app's mark; its name is the button's title. One movement, the same in both directions: a press lights the
+   mark from behind in the other app's colour, and when that app is there the mark leaves upwards and settles back from below. */
 .sibling {
   position: relative;
   flex: none;
@@ -14,38 +14,26 @@
   height: 100%;
 }
 .sibling__pill {
-  position: absolute;
-  top: 0;
-  right: 0;
-  z-index: 2;
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-1);
+  justify-content: center;
+  gap: var(--space-2);
+  width: 100%;
   height: var(--control);
-  max-width: var(--control);
-  padding: 0 calc((var(--control) - 1.25rem) / 2 - 1px);
+  padding: 0;
   overflow: hidden;
   white-space: nowrap;
-  font-size: var(--text-xs);
   font-weight: var(--weight-medium);
   color: var(--text-muted);
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: 999px;
   cursor: pointer;
-  transition:
-    max-width var(--dur-slower) var(--ease-out),
-    border-color var(--dur) var(--ease),
-    color var(--dur) var(--ease),
-    background-color var(--dur) var(--ease),
-    transform var(--dur-fast) var(--ease);
+  transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease), background-color var(--dur) var(--ease);
 }
 .sibling__pill:hover,
-.sibling__pill:focus-visible,
 .sibling[data-phase='opening'] .sibling__pill,
 .sibling[data-phase='opened'] .sibling__pill {
-  max-width: 11rem;
   color: var(--text);
   background: var(--bg-raised);
   border-color: color-mix(in srgb, var(--sibling-color), transparent 55%);
@@ -54,75 +42,45 @@
   outline: 2px solid var(--sibling-color);
   outline-offset: 2px;
 }
-.sibling__pill:active .sibling__icon {
-  transform: scale(0.9);
-}
+/* Only a window with room for it shows the name (the Autopilot's sidebar). */
 .sibling__label {
-  flex: none;
-  padding-left: var(--space-2);
-  opacity: 0;
-  transform: translateX(6px);
-  transition: opacity var(--dur-base) var(--ease), transform var(--dur-slower) var(--ease-out);
-}
-.sibling__pill:hover .sibling__label,
-.sibling__pill:focus-visible .sibling__label,
-.sibling[data-phase='opening'] .sibling__label,
-.sibling[data-phase='opened'] .sibling__label {
-  opacity: 1;
-  transform: none;
-}
-.sibling__swap {
-  flex: none;
-  display: inline-flex;
-  color: var(--sibling-color);
-  opacity: 0;
-  transition: opacity var(--dur-base) var(--ease), transform var(--dur-slower) var(--ease-out);
-}
-.sibling__pill:hover .sibling__swap,
-.sibling__pill:focus-visible .sibling__swap,
-.sibling[data-phase='opening'] .sibling__swap,
-.sibling[data-phase='opened'] .sibling__swap {
-  opacity: 1;
-}
-.sibling__pill:hover .sibling__swap {
-  transform: rotate(180deg);
-}
-.sibling[data-phase='opening'] .sibling__swap > svg {
-  animation: sibling-spin 0.9s linear infinite;
+  display: none;
 }
 .sibling__icon {
+  position: relative;
   flex: none;
   display: grid;
   place-items: center;
   width: 1.25rem;
   height: 1.25rem;
-  transition: transform var(--dur-fast) var(--ease);
 }
-/* A ring in the other app's colour runs round the pill while it starts: a border-shaped mask over a turning conic gradient. */
-@property --sibling-angle {
-  syntax: '<angle>';
-  inherits: false;
-  initial-value: 0deg;
+.sibling__icon > svg {
+  position: relative;
+  transition: transform var(--dur-slower) var(--ease-out);
 }
-.sibling__pill::after {
+.sibling__pill:hover .sibling__icon > svg,
+.sibling[data-phase='opening'] .sibling__icon > svg {
+  transform: scale(1.12);
+}
+.sibling__pill:active .sibling__icon > svg {
+  transform: scale(0.9);
+}
+.sibling__icon::before {
   content: '';
   position: absolute;
-  inset: 0;
-  padding: 1.5px;
-  border-radius: inherit;
-  background: conic-gradient(from var(--sibling-angle), transparent 0 55%, var(--sibling-color));
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  inset: -0.5rem;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--sibling-color), transparent 45%), transparent);
   opacity: 0;
-  pointer-events: none;
+  transform: scale(0.3);
+  transition: opacity var(--dur-slower) var(--ease-out), transform var(--dur-slower) var(--ease-out);
 }
-.sibling[data-phase='opening'] .sibling__pill::after {
+.sibling[data-phase='opening'] .sibling__icon::before {
   opacity: 1;
-  animation: sibling-ring 1s linear infinite;
+  transform: none;
 }
-.sibling[data-phase='opened'] .sibling__pill {
-  animation: sibling-pulse 0.7s var(--ease-out);
+.sibling[data-phase='opened'] .sibling__icon > svg {
+  animation: sibling-leave 0.5s var(--ease-out);
 }
 /* Not installed: still there, but quieter, with a dashed outline that says "get it". */
 .sibling[data-installed='false'] .sibling__pill {
@@ -165,22 +123,14 @@
   gap: var(--space-2);
   margin-top: var(--space-1);
 }
-@keyframes sibling-spin {
-  to {
-    transform: rotate(360deg);
+@keyframes sibling-leave {
+  40% {
+    opacity: 0;
+    transform: translateY(-1.25rem);
   }
-}
-@keyframes sibling-ring {
-  to {
-    --sibling-angle: 360deg;
-  }
-}
-@keyframes sibling-pulse {
-  0% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--sibling-color), transparent 40%);
-  }
-  100% {
-    box-shadow: 0 0 0 10px transparent;
+  41% {
+    opacity: 0;
+    transform: translateY(1.25rem);
   }
 }
 @keyframes sibling-notice-in {
@@ -190,18 +140,11 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .sibling__pill,
-  .sibling__label,
-  .sibling__swap,
-  .sibling__icon {
+  .sibling__icon > svg,
+  .sibling__icon::before {
     transition: none;
   }
-  .sibling__pill:hover .sibling__swap {
-    transform: none;
-  }
-  .sibling[data-phase='opening'] .sibling__swap > svg,
-  .sibling[data-phase='opening'] .sibling__pill::after,
-  .sibling[data-phase='opened'] .sibling__pill,
+  .sibling[data-phase='opened'] .sibling__icon > svg,
   .sibling-notice {
     animation: none;
   }

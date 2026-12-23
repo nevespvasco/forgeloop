@@ -6,7 +6,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { Button } from 'aifactory-ui'
-import { Check, ExternalLink, RefreshCw } from 'lucide-react'
+import { ExternalLink } from 'lucide-react'
 import type { SiblingApp } from '../domain'
 import { siblingLabels, siblingNoticeBox, watchNoticeDismiss, type SiblingPhase } from '../sibling-helpers'
 
@@ -22,7 +22,7 @@ interface SiblingSwitchProps {
   switcher: SiblingSwitch
   /** The other app's mark. */
   mark: ReactNode
-  /** The other app's colour: the ring, the outline and the pulse. */
+  /** The other app's colour: the light behind its mark. */
   color: string
   /** Shown as the button's title, e.g. `Ctrl+Shift+O`. */
   shortcut: string
@@ -52,7 +52,6 @@ export function SiblingSwitchView({ switcher, mark, color, shortcut, noticeAlign
       onClick={press}
     >
       <span className="sibling__label" aria-hidden="true">{label}</span>
-      <span className="sibling__swap" aria-hidden="true">{phase.kind === 'opened' ? <Check size={12} /> : <RefreshCw size={12} />}</span>
       <span className="sibling__icon" aria-hidden="true">{mark}</span>
     </button>
   )

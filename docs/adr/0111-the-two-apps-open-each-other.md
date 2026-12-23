@@ -13,8 +13,9 @@ other app being absent is the normal case, not an error.
 ## Decision
 
 * Each window has a **switch to the other app**, always at the top of the sidebar next to the app's name: a round button with
-  the other app's mark that widens on hover and focus ("Open Autopilot" / "Open Forgeloop"), runs a ring round itself while the
-  other app starts, and pulses when it has opened. Ctrl/⌘+Shift+O does the same, and the assisted app's command palette lists it.
+  the other app's mark, its name as the title (Autopilot's sidebar has room for the name and always shows it). A press lights the mark from
+  behind in the other app's colour; when that app is there, the mark leaves upwards and settles back. There is no spinner, tick or changing
+  text: the other window coming up is the answer (changed 2026-12-23). A screen reader still hears both states. Ctrl/⌘+Shift+O does the same, and the assisted app's command palette lists it.
   When the window is narrow or the sidebar is a rail, Autopilot moves it to the top bar beside its pause switch; the assisted
   app keeps it in the collapsed rail.
 * When the other app is **not installed** the button stays, quieter and with a dashed outline. Pressing it explains that it is a

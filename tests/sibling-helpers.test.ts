@@ -60,8 +60,8 @@ describe('the switch to the other app (ADR-0111)', () => {
   it('words the button for the eye, for a screen reader and for the live region', () => {
     const app = { name: 'Forgeloop Autopilot', installed: true }
     expect(siblingLabels(app, { kind: 'idle' })).toEqual({ short: 'Autopilot', label: 'Open Autopilot', aria: 'Open Forgeloop Autopilot', announce: '' })
-    expect(siblingLabels(app, { kind: 'opening' })).toMatchObject({ label: 'Opening…', announce: 'Opening Forgeloop Autopilot' })
-    expect(siblingLabels(app, { kind: 'opened' })).toMatchObject({ label: 'Opened', announce: 'Forgeloop Autopilot opened' })
+    expect(siblingLabels(app, { kind: 'opening' })).toMatchObject({ label: 'Open Autopilot', announce: 'Opening Forgeloop Autopilot' })
+    expect(siblingLabels(app, { kind: 'opened' })).toMatchObject({ label: 'Open Autopilot', announce: 'Forgeloop Autopilot opened' })
     expect(siblingLabels({ ...app, installed: false }, { kind: 'idle' })).toMatchObject({ label: 'Get Autopilot', aria: 'Forgeloop Autopilot is not installed' })
   })
 
