@@ -10,6 +10,7 @@ import { mockProposedIndex } from './mockData'
  *
  * Things you can trigger from the task text:
  *  - the word "fail" (not "failing"/"failures"): the first model step of kind `generate` breaks mid-stream
+ *  - "long command": the first model step asks to run a very long command
  *  - "failing tests": the first `npm test`-style command exits 1 even outside a loop
  *  - a command containing "fail" exits 1
  */
