@@ -48,8 +48,8 @@ span.ap-needs { font-size: var(--text-xs); padding: 0 0.4375rem; cursor: inherit
 /* The other app's name is always readable here, not only under the pointer. */
 .ap-sibling { display: flex; }
 .ap-sibling .sibling { width: auto; height: var(--control-lg); margin: 0; }
-.ap-sibling .sibling__pill { position: static; max-width: none; height: var(--control-lg); padding-inline: var(--space-2); border-radius: var(--radius-sm); font-size: var(--text-base); background: none; border-color: transparent; }
-.ap-sibling .sibling__label { opacity: 1; }
+.ap-sibling .sibling__pill { height: var(--control-lg); padding-inline: var(--space-2); border-radius: var(--radius-sm); font-size: var(--text-base); background: none; border-color: transparent; }
+.ap-sibling .sibling__label { display: inline; }
 .ap-head .ap-sibling .sibling__label { display: none; }
 .ap-notice { flex: none; margin: 0; padding: var(--space-2) var(--space-5); border-bottom: 1px solid var(--border); }
 .ap-notice--paused { background: var(--warning-soft); color: var(--text); font-size: var(--text-sm); line-height: 1.5; }

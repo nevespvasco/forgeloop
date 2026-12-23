@@ -188,3 +188,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0177](0177-nothing-hidden-one-purpose-per-screen.md) | Nothing hidden, and one purpose per screen | Accepted |
 | [0178](0178-the-autopilot-interface-has-one-place-for-each-thing.md) | The Autopilot interface has one place for each thing | Accepted |
 | [0179](0179-the-app-asks-before-it-closes-with-unsaved-edits.md) | The app asks before it closes with unsaved edits | Accepted |
+| [0180](0180-every-step-of-a-task-can-be-read-in-full.md) | Every step of a task can be read in full | Accepted |

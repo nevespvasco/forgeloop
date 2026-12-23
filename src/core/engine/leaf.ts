@@ -262,6 +262,7 @@ export function makeLeaf(c: RunContext): Pick<Fns, 'recordFollowUps' | 'runLeaf'
 
       let system = ''
       if (usesModel) system = withSkills(await render())
+      if (system) stepRun.systemPrompt = system
       for (const text of steered) await emit({ type: 'run.steer', state: 'applied', text, path })
 
       let resolved: ResolvedProvider | undefined
@@ -300,6 +301,7 @@ export function makeLeaf(c: RunContext): Pick<Fns, 'recordFollowUps' | 'runLeaf'
           redo = false
           checkBudget()
           system = usesModel ? withSkills(await render()) : ''
+          if (system) stepRun.systemPrompt = system
           stepRun.output = ''
           stepRun.error = undefined
           await emit({ type: 'step.started', step: { ...stepRun } }) // lets viewers reset the streamed text

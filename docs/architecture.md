@@ -184,6 +184,10 @@ start ─► RunManager.launch
   `core/providers/claude-stream.ts` turns it into the answer, real usage and `quota` chunks (its 5-hour and weekly windows).
   The engine hands those to `core/quota.ts`, which keeps the last report per provider in `quota.json` and merges it with the
   daily limits into `spend.allowance()`. Nothing polls: a window changes only when a run talks to the provider.
+* **What a step did** ([ADR-0180](adr/0180-every-step-of-a-task-can-be-read-in-full.md)): the same stream carries the CLI's tool calls.
+  `core/providers/claude-tools.ts` turns them into `AgentToolCall`s (capped, scrubbed, credential files withheld, what was read not kept), so the
+  engine records them like those of an ACP agent. `StepRun.systemPrompt` holds the instructions as sent. The Autopilot's task page shows all of it
+  per step and round (`lib/step-detail.ts` maps the cards of the drawing to step records).
 * **Resume**: `runs.resume(id)` (failed or cancelled runs only) starts a *new* run with `trigger: 'resume'` and
   `resumedFrom`, the same frozen factory and input, and the old run's succeeded (or skipped) top-level steps
   seeded into the engine (`seed`). A seeded step, with its loop iterations or parallel children, is copied

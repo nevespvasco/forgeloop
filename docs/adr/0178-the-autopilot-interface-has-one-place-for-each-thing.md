@@ -20,6 +20,10 @@ state shown up to seven times. A person who had not built the app could not foll
   and *resumed*.
 * **One function decides the group of a task** (`groupOf`): Needs you, Working, Waiting, Done. The list, the counts and the search all read it. A
   reason it does not know goes to *Needs you*, never to *Waiting*.
+* **The list of Work shows tasks, and what a person has to know.** A filter shows one group (kept on this computer) with the count of each. A row is
+  its title, state, id and project, with one line of the reason when it needs somebody; the rest is one press away. The answer to *Look for tasks
+  now* shows after the press only. Notes stay when something is wrong, waits for an answer, or the allowance holds everything back.
+  Repeated failures are on Usage, and projects that are off are on Projects.
 * **The reason comes first and whole**, as plain text, with the action it needs next to it. It is hostile text (never Markdown, never a link).
 * **Nothing is reachable only by hover, a shortcut or the search.** Rare actions sit in a ⋯ button that always shows. ADR-0019 let row
   actions appear on hover; this edition does not.

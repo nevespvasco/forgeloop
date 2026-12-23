@@ -98,8 +98,11 @@ export const WORK_GROUPS: readonly { id: WorkGroup; label: string; hint: string 
 /** How risky the app's own rules call a change. */
 export const RISK_LABEL = { low: 'Low', medium: 'Medium', high: 'High' } as const
 
-/** Finished tasks listed on Work until all of them are asked for. */
-export const DONE_SHOWN = 6
+/** Finished tasks listed with the others; the filter "Done" lists all of them. */
+export const DONE_SHOWN = 3
+
+export type WorkFilter = WorkGroup | 'all'
+export const isWorkFilter = (value: unknown): value is WorkFilter => value === 'all' || WORK_GROUPS.some((g) => g.id === value)
 
 /** The sentences of the merge gate and the lifecycle that say the app itself is waiting for something, not for a person. */
 const WAITS_BY_ITSELF: readonly RegExp[] = [
@@ -173,14 +176,26 @@ export function workGroups(tasks: readonly TaskRow[], doneShown: number = DONE_S
   return { groups, hidden: Math.max(0, done.length - doneShown) }
 }
 
-/** What the last look for tasks said, with the project's name where the note only has its id and the button by its own name. */
-export function evaluationNotes(evaluation: EvaluationView | undefined, projects: readonly { id: string; name: string }[], paused: boolean): string[] {
+/** Notes that ask nothing of anybody: the list and the Usage screen already show it, or it goes on by itself. */
+const NOTHING_TO_DO: readonly RegExp[] = [/^Autonomy is paused/i, / for a free slot \(the limit is \d+ at a time\)\.$/, /^The allowance window is unknown/]
+
+/**
+ * What the last look for tasks found that somebody should know: a tracker it could not read, a question that waits, or an allowance that
+ * holds everything back. A note it does not know is shown: doubt never hides a problem.
+ */
+export function evaluationNotes(evaluation: EvaluationView | undefined, projects: readonly { id: string; name: string }[], paused: boolean, now: number = Date.now()): string[] {
+  if (!evaluation) return []
   const named = (note: string): string => {
     const project = projects.find((p) => note.startsWith(`${p.id}: `))
     return (project ? `${project.name}: ${note.slice(project.id.length + 2)}` : note).replace('press Evaluate now', 'press Look for tasks now')
   }
-  // The band at the top already says that autonomy is paused.
-  return (evaluation?.notes ?? []).filter((n) => !(paused && /^Autonomy is paused/i.test(n))).map(named)
+  const held = evaluation.deferred.length
+  const full = !paused && held > 0 && evaluation.started.length === 0 && evaluation.deferred.every((d) => d.reason === 'does-not-fit')
+  const reset = evaluation.resetAt && evaluation.resetAt > now ? ` It resets in ${formatDuration(evaluation.resetAt - now)}.` : ''
+  return [
+    ...(full ? [`${held} ready ${held === 1 ? 'task waits' : 'tasks wait'} for room in your allowance.${reset}`] : []),
+    ...evaluation.notes.filter((n) => !NOTHING_TO_DO.some((known) => known.test(n))).map(named)
+  ]
 }
 
 export function agoLabel(at: number, now: number = Date.now()): string {

@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState, type ReactNode } from 'react'
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Callout, Combobox, IconButton, Tabs, TabsContent } from 'aifactory-ui'
 import { ChevronDown, ChevronUp } from 'lucide-react'
 import type { RunEvent } from '@shared/domain'
@@ -11,7 +11,9 @@ import { StopTaskDialog } from '../components/StopTask'
 import { Button, DetailHead, ErrorNote, Frame, LinkButton, Loading, MoreMenu, Row, Status, TabBar } from '../components/ui'
 import { errorText, useLoad } from '../hooks'
 import type { Route } from '../lib/route'
+import { automaticChoice, choiceOf, markedCard, type StepChoice } from '../lib/step-detail'
 import { groupOf, httpsLink, momentOf, neighbourTask, nowText, orchestrationOf, pageIsLive, resumeLabel, resumeWords, shownId, stagesOf, statusOf, switcherGroups, taskActions } from '../lib/work'
+import { StepDetail } from './StepDetail'
 import { TaskCost } from './TaskCost'
 import { TaskDiagram } from './TaskDiagram'
 import { TaskOverview } from './TaskOverview'
@@ -110,8 +112,17 @@ function OpenTask({ row, tasks, project, paused, go, onSwitch, onChanged, back }
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | undefined>()
   const [stopping, setStopping] = useState(false)
+  const [tab, setTab] = useState('details')
+  // Until a card is pressed the page follows the work by itself: what runs, else what failed.
+  const [pressed, setPressed] = useState<StepChoice | undefined>()
+  const under = useRef<HTMLDivElement>(null)
   const live = pageIsLive(row, run.data)
   const now = useNow(live)
+  const fixing = pressed?.card === 'fixes' ? row.fixRunId : undefined
+  const fix = useLoad(async () => (fixing ? api.runs.get(fixing) : null), [fixing])
+  const fixEvents = useLoad<RunEvent[]>(async () => (fixing ? api.runs.events(fixing) : []), [fixing])
+  const reloadFix = fix.reload
+  const reloadFixEvents = fixEvents.reload
   const reloadRun = run.reload
   const reloadEvents = events.reload
   useEffect(() => {
@@ -119,9 +130,12 @@ function OpenTask({ row, tasks, project, paused, go, onSwitch, onChanged, back }
     const timer = setInterval(() => {
       void reloadRun()
       void reloadEvents()
+      if (!fixing) return
+      void reloadFix()
+      void reloadFixEvents()
     }, 4000)
     return () => clearInterval(timer)
-  }, [live, reloadRun, reloadEvents])
+  }, [live, fixing, reloadRun, reloadEvents, reloadFix, reloadFixEvents])
 
   const act = async (what: () => Promise<unknown>): Promise<void> => {
     setBusy(true)
@@ -143,6 +157,14 @@ function OpenTask({ row, tasks, project, paused, go, onSwitch, onChanged, back }
   const tracker = httpsLink(row.url)
   const integration = config.data?.integrationBranch ?? 'the integration branch'
   const drawn = orchestrationOf({ ...(run.data ? { run: run.data } : {}), task: row, rounds: (events.data ?? []).filter((e) => e.type === 'verification.round'), ...(config.data ? { integrationBranch: config.data.integrationBranch, mergeWithoutApproval: config.data.mergeWithoutApproval } : {}), source }, now)
+  const steps = run.data?.stepRuns ?? []
+  const choice = pressed ?? automaticChoice(drawn.nodes, steps)
+  const onPress = (id: string): void => {
+    setPressed(choiceOf(id, drawn.nodes, steps))
+    setTab('steps')
+    // The drawing can be as tall as the window: what the press opened is brought into view under it.
+    requestAnimationFrame(() => under.current?.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }))
+  }
   const stages = stagesOf(drawn.nodes, row.reason)
   const report = run.data ? buildTaskReport(run.data, events.data ?? []) : undefined
   const stopped = row.phase === 'blocked' || row.phase === 'paused'
@@ -186,14 +208,24 @@ function OpenTask({ row, tasks, project, paused, go, onSwitch, onChanged, back }
       {waitsForBase ? <WaitChoices busy={busy} paused={paused} known={Boolean(row.waitedOn?.length)} onAccept={() => void act(() => api.work.acceptInherited(row.projectId, row.taskId))} onAgain={() => void act(() => api.work.resumeTask(row.projectId, row.taskId))} /> : null}
 
       {run.error ? <ErrorNote title="Could not read the run" onRetry={() => void run.reload()}>{run.error}</ErrorNote> : null}
-      {reading ? <Loading label="Loading the diagram" lines={8} /> : <TaskDiagram key={row.taskId} row={row} drawn={drawn} live={live} />}
+      {reading ? <Loading label="Loading the diagram" lines={8} /> : <TaskDiagram key={row.taskId} row={row} drawn={drawn} live={live} chosen={markedCard(choice, drawn.nodes)} onChoose={onPress} />}
 
       {reading ? null : (
-        <Tabs variant="underline" defaultValue="details">
-          <TabBar label="More about the task" tabs={[{ id: 'details', label: 'Details' }, { id: 'cost', label: 'Cost' }]} />
+        <div className="ap-under" ref={under}>
+        <Tabs variant="underline" value={tab} onValueChange={setTab}>
+          <TabBar label="More about the task" tabs={[{ id: 'details', label: 'Details' }, { id: 'steps', label: 'Step by step' }, { id: 'cost', label: 'Cost' }]} />
           <TabsContent value="details" className="ap-tab"><TaskOverview row={row} run={run.data ?? undefined} report={report} events={events} paused={paused} go={go} onChanged={onChanged} /></TabsContent>
+          <TabsContent value="steps" className="ap-tab">
+            {tab === 'steps' ? (
+              <>
+                {live && pressed ? <p className="ap-muted">This stays on the step you chose. <button type="button" className="ap-link" onClick={() => setPressed(undefined)}>Follow the work instead</button></p> : null}
+                <StepDetail row={row} cards={drawn.nodes} choice={choice} run={run.data ?? undefined} fix={fix} fixEvents={fixEvents} events={events} integration={integration} now={now} onChoose={setPressed} />
+              </>
+            ) : null}
+          </TabsContent>
           <TabsContent value="cost" className="ap-tab"><TaskCost run={run.data ?? undefined} /></TabsContent>
         </Tabs>
+        </div>
       )}
 
       <StopTaskDialog task={stopping ? row : undefined} source={project?.source} onClose={() => setStopping(false)} onStopped={onChanged} />

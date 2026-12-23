@@ -1,7 +1,7 @@
 // End-to-end smoke test of the Autopilot edition (ADR-0093): launches the built app in Electron and drives the real UI and the real
 // services over its own bridge. Run with `npm run e2e:autopilot` (needs a display or xvfb-run). No model, no network.
 import { existsSync } from 'node:fs'
-import { mkdtemp, writeFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { execFileSync } from 'node:child_process'
@@ -23,12 +23,14 @@ git('add', '-A')
 git('commit', '-q', '-m', 'init')
 
 const packaged = process.env.E2E_EXECUTABLE
-const app = await electron.launch({
+const open = () => electron.launch({
   ...(packaged ? { executablePath: packaged } : {}),
   args: [...(packaged ? [] : ['src/editions/autopilot/dev-app']), `--user-data-dir=${userData}`, '--no-sandbox'],
   cwd: process.cwd(),
   env: { ...process.env, FORGELOOP_DISABLE_UPDATES: '1' }
 })
+const app = await open()
+let second
 // The question about unsaved edits is a native dialog: it is answered here, and counted. "Cancel" unless a check says otherwise.
 await app.evaluate(({ dialog }) => {
   globalThis.leave = { asked: [], response: 1 }
@@ -180,9 +182,45 @@ try {
   await quit().catch(() => undefined)
   if ((await Promise.race([exited, sleep(15000).then(() => 'still open')])) === 'still open') fail('Discard changes did not quit the app')
   log('Discard changes quits')
+
+  // 9. A task whose run is on disk (ADR-0180): the list filters by group, and a press on a card shows what that step was told, ran and answered.
+  const editionFile = join(info.dataDir, 'edition.json')
+  const edition = JSON.parse(await readFile(editionFile, 'utf8'))
+  edition.tasks = [{ projectId: card.id, taskId: 'E2E-1', title: 'A task with a run', phase: 'blocked', reason: 'The checks failed.', runId: 'run_e2e', blockedAt: Date.now(), updatedAt: Date.now() }]
+  await writeFile(editionFile, JSON.stringify(edition))
+  const at = Date.now() - 60_000
+  const implement = {
+    path: 'implement', stepId: 'implement', title: 'Implement the task', kind: 'generate', status: 'failed', startedAt: at, finishedAt: at + 30_000, model: 'a-model',
+    prompt: 'E2E PROMPT', systemPrompt: 'E2E INSTRUCTIONS', output: 'E2E ANSWER <b>not markup</b>',
+    toolCalls: [{ id: 't1', title: 'npm test', kind: 'execute', status: 'failed', input: 'npm test', output: 'E2E OUTPUT' }]
+  }
+  const stored = {
+    id: 'run_e2e', factoryId: 'f_e2e', factoryName: 'Task', input: 'Do it', status: 'failed', trigger: 'autopilot', startedAt: at, finishedAt: at + 30_000, stepRuns: [implement],
+    usage: { inputTokens: 1, outputTokens: 1 }, factory: { id: 'f_e2e', name: 'Task', steps: [{ id: 'implement', title: 'Implement the task', kind: 'generate' }] }
+  }
+  await mkdir(join(info.dataDir, 'runs', stored.id), { recursive: true })
+  await writeFile(join(info.dataDir, 'runs', stored.id, 'run.json'), JSON.stringify(stored))
+  await writeFile(join(info.dataDir, 'runs', stored.id, 'events.jsonl'), '')
+  second = await open()
+  const work = await second.firstWindow()
+  work.on('pageerror', (e) => errors.push(e.message))
+  await work.locator('[data-node-id="implement"] [data-node-card]').click()
+  const steps = work.getByRole('tabpanel', { name: 'Step by step' })
+  await steps.getByRole('heading', { name: 'Implement the task' }).waitFor()
+  for (const text of ['E2E PROMPT', 'E2E INSTRUCTIONS', 'E2E ANSWER <b>not markup</b>']) await steps.getByText(text, { exact: true }).waitFor()
+  await steps.getByRole('button', { name: /npm test/ }).click()
+  await steps.getByText('E2E OUTPUT', { exact: true }).waitFor()
+  const filter = work.getByRole('group', { name: 'Show' })
+  await filter.getByRole('button', { name: /^Done/ }).click()
+  await work.getByText('No task here now.').waitFor()
+  await filter.getByRole('button', { name: /^Needs you/ }).click()
+  await work.getByRole('button', { name: /A task with a run/ }).first().waitFor()
+  if (errors.length) fail(`page errors:\n${errors.join('\n')}`)
+  log('a stored run: a card opens its prompt, instructions, answer and commands; the list filters by group')
   console.log('• AUTOPILOT E2E OK')
 } finally {
   await app.close().catch(() => undefined)
+  await second?.close().catch(() => undefined)
   await rm(userData, { recursive: true, force: true })
   await rm(project, { recursive: true, force: true })
 }

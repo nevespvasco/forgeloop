@@ -1,11 +1,12 @@
 import { z } from 'zod'
 import type { QuotaWindow } from '@shared/spend'
 import { autoCompactWindow } from '@shared/claude-cli-windows'
+import { ClaudeToolLog } from './claude-tools'
 import type { Chunk } from './types'
 
 /**
  * Reads the Claude CLI's `--output-format stream-json` output: one JSON object per line. From it the app takes the final
- * answer, the real token counts and cost, and the subscription limits (`rate_limit_event`). Everything on these lines comes
+ * answer, the real token counts and cost, what the agent did (`claude-tools.ts`), and the subscription limits (`rate_limit_event`). Everything on these lines comes
  * from another program, so each line is parsed against a schema, capped, and dropped when it does not fit: a bad line
  * never fails the run (ADR-0069).
  */
@@ -134,6 +135,8 @@ export interface ClaudeStreamOptions {
   resumed?: { costBefore?: number }
   /** The provider's own arguments: a `--autocompact` there sets the window the CLI compacts at (ADR-0133). */
   providerArgs?: readonly string[]
+  /** The folder the CLI works in: the files its tools name are shown from there. */
+  folder?: string
 }
 
 /** Turns the CLI's stdout, in the pieces it arrives in, into chunks. */
@@ -153,7 +156,11 @@ export class ClaudeStreamParser {
   private firstRead: number | undefined
   private model: string | undefined
 
-  constructor(private readonly options: ClaudeStreamOptions) {}
+  private readonly tools: ClaudeToolLog
+
+  constructor(private readonly options: ClaudeStreamOptions) {
+    this.tools = new ClaudeToolLog(options.folder)
+  }
 
   push(piece: string): Chunk[] {
     const out: Chunk[] = []
@@ -219,6 +226,10 @@ export class ClaudeStreamParser {
       if (u) this.contextUsed = (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0)
       if (u?.cache_read_input_tokens !== undefined) this.firstRead ??= u.cache_read_input_tokens
       if (turn.success && turn.data.message.model) this.model = turn.data.message.model
+    }
+    // What the agent did goes on the record. What it says between its tools is not the answer: only the result line is.
+    if (kind.data.type === 'assistant' || kind.data.type === 'user') {
+      for (const call of this.tools.read(json)) out.push({ type: 'tool', call })
       return
     }
     if (kind.data.type === 'result') {

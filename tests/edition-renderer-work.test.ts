@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { describeEvaluation, describeFailurePattern, diagramView, DONE_SHOWN, evaluationNotes, formatDuration, groupOf, httpsLink, countGroups, MAX_HELPERS, neighbourTask, ORCH_CARD, pageIsLive, ORCH_WIDTH, orchestrationOf, resumeLabel, resumeWords, shownId, sortTasks, statusOf, switcherGroups, takesMessage, taskActions, waitsByItself, workGroups, type PlannedStep } from '../src/editions/autopilot/renderer/src/lib/work'
+import { describeEvaluation, describeFailurePattern, diagramView, DONE_SHOWN, evaluationNotes, formatDuration, groupOf, httpsLink, isWorkFilter, countGroups, MAX_HELPERS, neighbourTask, ORCH_CARD, pageIsLive, ORCH_WIDTH, orchestrationOf, resumeLabel, resumeWords, shownId, sortTasks, statusOf, switcherGroups, takesMessage, taskActions, waitsByItself, workGroups, type PlannedStep } from '../src/editions/autopilot/renderer/src/lib/work'
 import { startSteps, type StartFacts } from '../src/editions/autopilot/renderer/src/lib/start'
 import { leavesProject } from '../src/editions/autopilot/renderer/src/lib/route'
 import { decideMerge, type MergeInput } from '../src/editions/autopilot/shared/merge-gate'
@@ -259,10 +259,21 @@ describe('work view logic', () => {
     expect(statusOf({ phase: 'waiting-review', needsPerson: ['review'] }).label).toBe('Yours to merge')
   })
 
-  it('names the project in a note, and leaves out what the paused band already says', () => {
-    const evaluation = { at: 0, remaining: null, fits: 0, of: 0, started: [], deferred: [], notes: ['p1: 2 ready tasks wait for a free slot.', 'Autonomy is paused.', 'other: x'] }
-    expect(evaluationNotes(evaluation, [{ id: 'p1', name: 'web-app' }], true)).toEqual(['web-app: 2 ready tasks wait for a free slot.', 'other: x'])
-    expect(evaluationNotes(evaluation, [], false)).toHaveLength(3)
+  it('shows only the notes somebody has to know, with the name of the project', () => {
+    const evaluation = { at: 0, remaining: null, fits: 0, of: 0, started: [], deferred: [], notes: ['p1: 2 ready tasks wait for a free slot (the limit is 3 at a time).', 'Autonomy is paused, so nothing was started.', 'The allowance window is unknown, so only the limit of active tasks holds the work back.', 'p1: the source could not be read', 'other: x'] }
+    expect(evaluationNotes(evaluation, [{ id: 'p1', name: 'web-app' }], false)).toEqual(['web-app: the source could not be read', 'other: x'])
+    expect(evaluationNotes(undefined, [], false)).toEqual([])
+  })
+  it('says that the allowance holds the work back only when it holds all of it', () => {
+    const full = { projectId: 'p1', taskId: 'A-1', reason: 'does-not-fit' as const }
+    const evaluation = { at: 0, remaining: 0.1, resetAt: 3_600_000, fits: 0, of: 1, started: [], deferred: [full], notes: [] }
+    expect(evaluationNotes(evaluation, [], false, 0)).toEqual(['1 ready task waits for room in your allowance. It resets in 1 h.'])
+    expect(evaluationNotes(evaluation, [], true, 0)).toEqual([])
+    expect(evaluationNotes({ ...evaluation, deferred: [full, { ...full, taskId: 'A-2', reason: 'no-slot' as const }] }, [], false, 0)).toEqual([])
+  })
+  it('takes only a known group as the kept filter', () => {
+    expect(['all', 'needs-you', 'done'].every(isWorkFilter)).toBe(true)
+    expect([null, '', 'x'].some(isWorkFilter)).toBe(false)
   })
 })
 

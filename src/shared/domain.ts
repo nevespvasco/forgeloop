@@ -1148,7 +1148,7 @@ export interface StepRun {
   context?: { used: number; size: number; compactWindow?: number }
   /** Times the Claude CLI compacted this step's conversation (ADR-0133). */
   compactions?: number
-  /** An ACP agent's tool calls in this step, last known state of each (ADR-0054). */
+  /** The tool calls of an ACP agent (ADR-0054) or of the Claude CLI (ADR-0180) in this step, last known state of each. */
   toolCalls?: AgentToolCall[]
   /** Files an ACP agent wrote through the app, kept as proposals: applied through the same path as answer files (ADR-0009). */
   staged?: StagedFile[]
@@ -1163,6 +1163,8 @@ export interface StepRun {
   maxTurns?: number
   /** The fully rendered prompt actually sent (audit trail). */
   prompt?: string
+  /** Model steps: the instructions sent with `prompt`, rendered, with the skills and the app's own rules (audit trail, ADR-0180). Absent on a run from before it was kept. */
+  systemPrompt?: string
   output: string
   error?: string
   startedAt?: number
@@ -1468,7 +1470,7 @@ export type RunEvent = { seq: number; ts: number; runId: string } & (
 /** A run event as the engine or run manager hands it over: the store adds `seq`, `ts` and `runId`. */
 export type RunEventBody = RunEvent extends infer E ? (E extends RunEvent ? Omit<E, 'seq' | 'ts' | 'runId'> : never) : never
 
-/** One tool call an agent made during a step, as it reported it (ACP). Every string is capped and untrusted. */
+/** One tool call an agent made during a step, as it reported it (ACP, Claude CLI). Every string is capped and untrusted. */
 export interface AgentToolCall {
   id: string
   title: string
@@ -1476,11 +1478,11 @@ export interface AgentToolCall {
   status?: 'pending' | 'in_progress' | 'completed' | 'failed'
   /** Project-relative or absolute paths the agent said it touched. */
   locations?: string[]
-  /** The command or input, one capped line. */
+  /** The command or input, capped: one line from ACP, the whole command from the Claude CLI. */
   input?: string
   /** Edits the call made, as the agent described them (capped). */
   diffs?: { path: string; oldText?: string; newText: string }[]
-  /** The tail of a terminal's output the call ran, when the app ran it (ADR-0054). */
+  /** The tail of what a command printed: when the app ran it (ADR-0054), or as the Claude CLI reported it, scrubbed (ADR-0180). */
   output?: string
 }
 

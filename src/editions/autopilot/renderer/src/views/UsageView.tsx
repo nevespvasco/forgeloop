@@ -7,17 +7,19 @@ import { Button, ErrorNote, Loading, Page, PageHead, Section } from '../componen
 import { useLoad } from '../hooks'
 import type { Route } from '../lib/route'
 import { amount, money, tokenCount, usageView, windowLine, type UsageView as UsageModel } from '../lib/usage'
-import { shownId } from '../lib/work'
+import { describeFailurePattern, shownId } from '../lib/work'
 
 /** How close the limits are, which is what holds work back, then what was spent and on what (ADR-0178). */
 export function UsageView({ go }: { go(route: Route): void }) {
   const history = useLoad(() => api.work.usage())
   const today = useLoad(() => api.spend.today())
   const allowance = useLoad(() => api.spend.allowance())
+  // The same failure in several runs (ADR-0124). A ledger that cannot be read hides this part, nothing else.
+  const failures = useLoad(() => api.failures.patterns())
   const [busy, setBusy] = useState(false)
   const reload = async (): Promise<void> => {
     setBusy(true)
-    await Promise.all([history.reload(), today.reload(), allowance.reload()])
+    await Promise.all([history.reload(), today.reload(), allowance.reload(), failures.reload()])
     setBusy(false)
   }
   const view = history.data ? usageView(history.data) : undefined
@@ -36,6 +38,16 @@ export function UsageView({ go }: { go(route: Route): void }) {
           {allowance.loading || today.loading ? <Loading label="Loading the limits" lines={2} /> : <Limits allowance={allowance.error ? undefined : (allowance.data ?? [])} today={today.data} />}
         </Section>
         {history.data?.loop?.tasks ? <Results loop={history.data.loop} /> : null}
+        {failures.data?.length ? (
+          <Section title="Failures that repeat" hint="Fixed once in the project, they stop costing every task.">
+            <ul className="ap-repeats">
+              {failures.data.slice(0, 5).map((pattern) => {
+                const { title, detail } = describeFailurePattern(pattern)
+                return <li key={pattern.signature}><strong>{title}</strong><span>{pattern.runs.length} runs</span><p>{detail}</p></li>
+              })}
+            </ul>
+          </Section>
+        ) : null}
       </aside>
     </Page>
   )

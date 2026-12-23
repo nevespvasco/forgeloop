@@ -25,9 +25,10 @@ const EVENT_ICON: Record<OrchestrationEvent['kind'], ReactNode> = { info: <Info 
 
 /**
  * The whole task on the kit's canvas, edge to edge, with its timeline, the tokens of each card and what happened when a press away under it
- * (ADR-0178). It opens on the part that matters now: what needs you, runs or failed.
+ * (ADR-0178). It opens on the part that matters now: what needs you, runs or failed. A press on a card, on a line of the timeline or of the log
+ * opens that step under the drawing (ADR-0180); the kit's own small panel stays closed, since it has no room for a prompt.
  */
-export function TaskDiagram({ row, drawn, live }: { row: TaskRow; drawn: ReturnType<typeof orchestrationOf>; live: boolean }) {
+export function TaskDiagram({ row, drawn, live, chosen, onChoose }: { row: TaskRow; drawn: ReturnType<typeof orchestrationOf>; live: boolean; chosen: string; onChoose(id: string): void }) {
   const [view, setView] = useState('trace')
   const [open, setOpen] = useState(false)
   const frame = useRef<HTMLDivElement>(null)
@@ -42,6 +43,14 @@ export function TaskDiagram({ row, drawn, live }: { row: TaskRow; drawn: ReturnT
     watch.observe(element)
     return () => watch.disconnect()
   }, [])
+  // The kit marks a card only together with its own panel, so the mark of the open one is put on here, after each drawing.
+  useLayoutEffect(() => {
+    for (const card of frame.current?.querySelectorAll('[data-node-id]') ?? []) {
+      const on = card.getAttribute('data-node-id') === chosen
+      card.toggleAttribute('data-chosen', on)
+      card.querySelector('[data-node-card]')?.setAttribute('aria-pressed', String(on))
+    }
+  })
   const view0 = width > 0 ? diagramView(drawn.nodes, width) : undefined
   const nodes: OrchNode[] = drawn.nodes.map((n) => ({
     id: n.id,
@@ -76,6 +85,8 @@ export function TaskDiagram({ row, drawn, live }: { row: TaskRow; drawn: ReturnT
         liveLabel={live ? 'Live' : statusOf(row).label}
         nodes={nodes}
         rootId={drawn.rootId}
+        selectedId={null}
+        onSelectNode={onChoose}
         statusLabels={STATUS_LABELS}
         defaultZoom={view0.zoom}
         defaultPan={view0.pan}

@@ -110,7 +110,7 @@ export type Chunk =
   | { type: 'context'; used: number; size: number; compactWindow?: number }
   /** The Claude CLI compacted the conversation (ADR-0133): how full it was, and whether it was the automatic limit. */
   | { type: 'compacted'; preTokens?: number; trigger?: 'auto' | 'manual' }
-  /** An agent's tool call or an update to one (ACP). */
+  /** An agent's tool call or an update to one (ACP, Claude CLI). */
   | { type: 'tool'; call: AgentToolCall }
   /** What the provider says about its own limits right now (Claude CLI: the 5-hour and weekly windows). Whole, replaces the last report. */
   | { type: 'quota'; windows: QuotaWindow[] }

@@ -1,15 +1,24 @@
 /* Work: the list of tasks (views/WorkView.tsx). A project's row is drawn the same way. */
 .ap-steps { list-style: none; margin: 0; padding: 0; }
-.ap-group h2 { position: sticky; top: calc(var(--space-2) * -1); z-index: 1; margin: 0; padding: var(--space-3) var(--space-5) var(--space-2); background: var(--bg-elevated); font-size: var(--text-sm); font-weight: var(--weight-strong); color: var(--group, var(--text-muted)); }
+.ap-filter { position: sticky; top: calc(var(--space-2) * -1); z-index: 2; display: flex; flex-wrap: wrap; gap: 0.125rem; padding: var(--space-3); background: var(--bg-elevated); border-bottom: 1px solid var(--border); }
+.ap-filter button { display: flex; align-items: center; gap: 0.375rem; min-height: 1.875rem; padding: 0 0.4375rem; border-radius: var(--radius-sm); color: var(--text-muted); font: inherit; font-size: var(--text-sm); white-space: nowrap; cursor: pointer; }
+.ap-filter button:hover { background: var(--bg-hover); color: var(--text); }
+.ap-filter button[aria-pressed='true'] { background: var(--bg-active); color: var(--text); font-weight: var(--weight-medium); }
+.ap-filter button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ap-filter [data-group='needs-you'] .ap-count { color: var(--warning); }
+.ap-answer, .ap-none { margin: 0; padding: var(--space-3) var(--space-5) 0; color: var(--text-muted); font-size: var(--text-sm); line-height: 1.5; }
+.ap-answer:empty { display: none; }
+.ap-list .ap-notes { padding: var(--space-3) var(--space-5) 0; font-size: var(--text-sm); line-height: 1.5; overflow-wrap: anywhere; }
+.ap-notes li { padding-inline-start: var(--space-3); border-inline-start: 2px solid var(--warning); }
+.ap-notes li + li { margin-top: var(--space-2); }
+.ap-group { padding-top: var(--space-3); }
+.ap-group h2:not(.sr-only) { margin: 0; padding: var(--space-3) var(--space-5) var(--space-1); font-size: var(--text-sm); font-weight: var(--weight-strong); color: var(--group, var(--text-muted)); }
 .ap-group[data-group='needs-you'] { --group: var(--warning); }
 .ap-group[data-group='working'] { --group: var(--info); }
 .ap-group[data-group='waiting'] { --group: var(--text-muted); }
 .ap-group[data-group='done'] { --group: var(--success); }
-.ap-group + .ap-group { border-top: 1px solid var(--border); }
-.ap-group__foot, .ap-group--notes p { margin: 0; padding: var(--space-1) var(--space-5); color: var(--text-muted); font-size: var(--text-sm); line-height: 1.5; overflow-wrap: anywhere; }
-.ap-group--notes { margin-top: var(--space-4); padding-top: var(--space-3); border-top: 1px solid var(--border); }
-.ap-group--notes strong { font-weight: var(--weight-medium); color: var(--text); }
-.ap-taskrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.25rem var(--space-3); width: 100%; min-height: 2.5rem; padding: var(--space-2) var(--space-5); color: var(--text); font: inherit; text-align: start; cursor: pointer; }
+.ap-group__foot { margin: 0; padding: var(--space-1) var(--space-5); color: var(--text-muted); font-size: var(--text-sm); line-height: 1.5; overflow-wrap: anywhere; }
+.ap-taskrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.375rem var(--space-3); width: 100%; min-height: 2.5rem; padding: var(--space-3) var(--space-5); color: var(--text); font: inherit; text-align: start; cursor: pointer; }
 .ap-taskrow:hover { background: var(--bg-hover); }
 .ap-taskrow[aria-current] { background: var(--bg-active); box-shadow: inset 2px 0 0 var(--accent); }
 .ap-taskrow:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
@@ -17,7 +26,7 @@
 .ap-taskrow__moment { color: var(--text-faint); font-size: var(--text-sm); line-height: 1.6; white-space: nowrap; }
 .ap-taskrow__meta { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0 var(--space-3); color: var(--text-muted); font-size: var(--text-sm); }
 .ap-taskrow__reason { grid-column: 1 / -1; color: var(--text-muted); font-size: var(--text-sm); line-height: 1.5; overflow-wrap: anywhere; }
-.ap-taskrow__reason:not([data-whole]) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.ap-taskrow__reason:not([data-whole]) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; }
 .ap-taskline__title { padding: 0; border-radius: var(--radius-sm); color: var(--text); font: inherit; font-weight: var(--weight-medium); line-height: 1.4; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
 .ap-taskline__title:hover { text-decoration: underline; text-underline-offset: 0.2em; }
 .ap-taskline__title:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
